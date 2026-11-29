@@ -3903,11 +3903,17 @@ async function refreshRequestsAndOffers() {
       .select('*, payment_records(*)');
     if (tData) state.transactions = tData;
 
-    // Refresh Stalls & Scrap Owners (critical for Admin Approvals tab & directories)
-    const { data: freshStalls } = await supabase.from('book_stalls').select('*');
+    // Refresh Stalls & Scrap Owners with profiles join (critical for Admin Owner Management & directories)
+    const { data: freshStalls } = await supabase
+      .from('book_stalls')
+      .select('*, profiles(email, full_name, is_verified, phone, is_suspended)')
+      .order('created_at', { ascending: false });
     if (freshStalls) state.bookStalls = freshStalls;
 
-    const { data: freshScraps } = await supabase.from('scrap_owners').select('*');
+    const { data: freshScraps } = await supabase
+      .from('scrap_owners')
+      .select('*, profiles(email, full_name, is_verified, phone, is_suspended)')
+      .order('created_at', { ascending: false });
     if (freshScraps) state.scrapOwners = freshScraps;
 
     // User-specific notifications
@@ -4069,31 +4075,47 @@ async function resolveUserProfile(user) {
     // Strict single master admin verification
     if (user.email === MASTER_ADMIN_EMAIL) {
       primaryRole = 'admin';
+      state.currentAccountStatus = 'active';
     } else {
-      // Find if user has an approved business role
-      const approvedRole = (roles || []).find(r => r.is_approved === true && (r.role === 'book_stall' || r.role === 'raddi_owner'));
+      // Check business approval status directly in database
+      let stallRecord = null;
+      let scrapRecord = null;
+      try {
+        const { data: bStall } = await supabase.from('book_stalls').select('id, approval_status').eq('user_id', user.id).maybeSingle();
+        stallRecord = bStall;
+      } catch (e) {}
+
+      try {
+        const { data: sOwner } = await supabase.from('scrap_owners').select('id, approval_status').eq('user_id', user.id).maybeSingle();
+        scrapRecord = sOwner;
+      } catch (e) {}
+
+      // If partner is suspended or removed, strictly deny partner console access
+      const isStallApproved = stallRecord && (stallRecord.approval_status === 'approved');
+      const isScrapApproved = scrapRecord && (scrapRecord.approval_status === 'approved');
+
+      const approvedRole = (roles || []).find(r => r.is_approved === true && (
+        (r.role === 'book_stall' && isStallApproved) || 
+        (r.role === 'raddi_owner' && isScrapApproved)
+      ));
+
       if (approvedRole) {
         primaryRole = approvedRole.role;
+      } else if (isStallApproved) {
+        primaryRole = 'book_stall';
+      } else if (isScrapApproved) {
+        primaryRole = 'raddi_owner';
       } else {
-        // Fallback: Check book_stalls and scrap_owners directly in case user_roles RLS prevents reads
-        let fallbackRole = null;
-        try {
-          const { data: bStall } = await supabase.from('book_stalls').select('id, approval_status').eq('user_id', user.id).maybeSingle();
-          if (bStall && (bStall.approval_status === 'approved' || bStall.is_approved)) {
-            fallbackRole = 'book_stall';
-          }
-        } catch (e) {}
+        primaryRole = 'seller';
+      }
 
-        if (!fallbackRole) {
-          try {
-            const { data: sOwner } = await supabase.from('scrap_owners').select('id, approval_status').eq('user_id', user.id).maybeSingle();
-            if (sOwner && (sOwner.approval_status === 'approved' || sOwner.is_approved)) {
-              fallbackRole = 'raddi_owner';
-            }
-          } catch (e) {}
-        }
-
-        primaryRole = fallbackRole || 'seller';
+      // Record account status for UI alerts
+      if (stallRecord?.approval_status === 'suspended' || scrapRecord?.approval_status === 'suspended') {
+        state.currentAccountStatus = 'suspended';
+      } else if (stallRecord?.approval_status === 'removed' || scrapRecord?.approval_status === 'removed') {
+        state.currentAccountStatus = 'removed';
+      } else {
+        state.currentAccountStatus = 'active';
       }
     }
 
@@ -4247,13 +4269,44 @@ async function handleStallLogin(event) {
   }
 
   // Check Stall Approval Status
-  const { data: stall } = await supabase
-    .from('book_stalls')
-    .select('approval_status, stall_name')
-    .eq('user_id', data.user.id)
-    .single();
+  let stall = null;
+  try {
+    const { data: sData } = await supabase
+      .from('book_stalls')
+      .select('approval_status, stall_name, suspension_reason, removal_reason')
+      .eq('user_id', data.user.id)
+      .maybeSingle();
+    stall = sData;
+  } catch (e) {
+    const { data: sData2 } = await supabase
+      .from('book_stalls')
+      .select('approval_status, stall_name')
+      .eq('user_id', data.user.id)
+      .maybeSingle();
+    stall = sData2;
+  }
 
-  if (!stall || stall.approval_status !== 'approved') {
+  if (!stall) {
+    await supabase.auth.signOut();
+    showToast('No registered book stall found for this account. Please register your bookstore first.', 'error');
+    return;
+  }
+
+  if (stall.approval_status === 'suspended') {
+    await supabase.auth.signOut();
+    const reasonMsg = stall.suspension_reason ? ` Reason: "${stall.suspension_reason}"` : '';
+    showToast(`Account Suspended: Your Book Stall account has been suspended by Administrator.${reasonMsg} Please contact platform support.`, 'error');
+    return;
+  }
+
+  if (stall.approval_status === 'removed') {
+    await supabase.auth.signOut();
+    const reasonMsg = stall.removal_reason ? ` Reason: "${stall.removal_reason}"` : '';
+    showToast(`Account Removed: Your Book Stall access has been revoked by Administrator.${reasonMsg}`, 'error');
+    return;
+  }
+
+  if (stall.approval_status !== 'approved') {
     await supabase.auth.signOut();
     showToast('Approval Pending: Your bookstore registration is awaiting Admin verification. Access is granted once verified.', 'warning');
     return;
@@ -4294,13 +4347,44 @@ async function handleRaddiLogin(event) {
   }
 
   // Check Scrap Owner Approval
-  const { data: scrap } = await supabase
-    .from('scrap_owners')
-    .select('approval_status, business_name')
-    .eq('user_id', data.user.id)
-    .single();
+  let scrap = null;
+  try {
+    const { data: scData } = await supabase
+      .from('scrap_owners')
+      .select('approval_status, business_name, suspension_reason, removal_reason')
+      .eq('user_id', data.user.id)
+      .maybeSingle();
+    scrap = scData;
+  } catch (e) {
+    const { data: scData2 } = await supabase
+      .from('scrap_owners')
+      .select('approval_status, business_name')
+      .eq('user_id', data.user.id)
+      .maybeSingle();
+    scrap = scData2;
+  }
 
-  if (!scrap || scrap.approval_status !== 'approved') {
+  if (!scrap) {
+    await supabase.auth.signOut();
+    showToast('No registered scrap recycling depot found for this account. Please register first.', 'error');
+    return;
+  }
+
+  if (scrap.approval_status === 'suspended') {
+    await supabase.auth.signOut();
+    const reasonMsg = scrap.suspension_reason ? ` Reason: "${scrap.suspension_reason}"` : '';
+    showToast(`Account Suspended: Your Scrap Depot account has been suspended by Administrator.${reasonMsg} Please contact platform support.`, 'error');
+    return;
+  }
+
+  if (scrap.approval_status === 'removed') {
+    await supabase.auth.signOut();
+    const reasonMsg = scrap.removal_reason ? ` Reason: "${scrap.removal_reason}"` : '';
+    showToast(`Account Removed: Your Scrap Depot access has been revoked by Administrator.${reasonMsg}`, 'error');
+    return;
+  }
+
+  if (scrap.approval_status !== 'approved') {
     await supabase.auth.signOut();
     showToast('Approval Pending: Your scrap yard registration is awaiting Admin approval.', 'warning');
     return;
@@ -4895,9 +4979,13 @@ async function handleSendOfferSubmit(event) {
 
     if (supabase) {
       const stall = state.bookStalls.find(s => s.user_id === state.currentUser.id);
+      if (!stall || stall.approval_status !== 'approved') {
+        showToast('Account suspended or unverified. You cannot submit textbook purchase offers.', 'error');
+        return;
+      }
       const { data: offerRecord, error } = await supabase.from('book_offers').insert({
         request_id: reqId,
-        stall_id: stall ? stall.id : state.bookStalls[0]?.id,
+        stall_id: stall.id,
         offered_amount: amount,
         max_allowed_amount: maxCap,
         reason: reason || 'Verified condition inspection quote',
@@ -4937,9 +5025,13 @@ async function handleSendOfferSubmit(event) {
 
     if (supabase) {
       const scrap = state.scrapOwners.find(s => s.user_id === state.currentUser.id);
+      if (!scrap || scrap.approval_status !== 'approved') {
+        showToast('Account suspended or unverified. You cannot submit scrap collection quotes.', 'error');
+        return;
+      }
       const { error } = await supabase.from('scrap_offers').insert({
         request_id: reqId,
-        scrap_owner_id: scrap ? scrap.id : state.scrapOwners[0]?.id,
+        scrap_owner_id: scrap.id,
         rate_per_kg: rateKg,
         total_estimated_amount: amount,
         status: 'Pending'
@@ -6451,6 +6543,21 @@ if (typeof window !== 'undefined') {
   window.handleNotificationClick = handleNotificationClick;
   window.updateNotificationBellUI = updateNotificationBellUI;
   window.markAllNotificationsAsRead = markAllNotificationsAsRead;
+
+  // Admin Owner Management functions
+  window.renderOwnerManagementTab = renderOwnerManagementTab;
+  window.renderOwnerStatusBadge = renderOwnerStatusBadge;
+  window.renderVerificationBadge = renderVerificationBadge;
+  window.filterOwnerManagementList = filterOwnerManagementList;
+  window.refreshOwnerManagementData = refreshOwnerManagementData;
+  window.openOwnerDetailsModal = openOwnerDetailsModal;
+  window.openSuspendOwnerModal = openSuspendOwnerModal;
+  window.executeSuspendOwner = executeSuspendOwner;
+  window.openRemoveOwnerModal = openRemoveOwnerModal;
+  window.executeRemoveOwner = executeRemoveOwner;
+  window.suspendBusiness = suspendBusiness;
+  window.reactivateBusiness = reactivateBusiness;
+  window.removeBusiness = removeBusiness;
 }
 
 // ====================================================================
@@ -7080,13 +7187,56 @@ function renderStallDashboard(container) {
     return;
   }
 
+  if (stall.approval_status === 'suspended') {
+    container.innerHTML = `
+      <div class="bg-amber-50 rounded-xl shadow-sm border border-amber-300 p-8 text-center space-y-4 max-w-xl mx-auto">
+        <span class="text-4xl block">⏸️</span>
+        <h3 class="text-lg font-black text-amber-950">Book Stall Account Suspended</h3>
+        <p class="text-xs text-amber-800 leading-relaxed">
+          Your book stall account for <strong>${stall.stall_name}</strong> is currently suspended by the platform administrator.
+        </p>
+        ${stall.suspension_reason ? `
+          <div class="bg-white/80 p-3 rounded-lg border border-amber-200 text-xs text-amber-900 font-medium">
+            <strong>Suspension Reason:</strong> ${stall.suspension_reason}
+          </div>
+        ` : ''}
+        <p class="text-[11px] text-amber-700">All owner operations and request assignments are temporarily paused. Contact <a href="mailto:support@secondshelf.in" class="underline font-bold">support@secondshelf.in</a> for reactivation inquiries.</p>
+        <button onclick="switchToSellerRole()" class="bg-amber-800 hover:bg-amber-900 text-white font-bold px-4 py-2 rounded-lg text-xs shadow transition">
+          Go to Student / Marketplace Dashboard
+        </button>
+      </div>
+    `;
+    return;
+  }
+
+  if (stall.approval_status === 'removed') {
+    container.innerHTML = `
+      <div class="bg-rose-50 rounded-xl shadow-sm border border-rose-300 p-8 text-center space-y-4 max-w-xl mx-auto">
+        <span class="text-4xl block">🚫</span>
+        <h3 class="text-lg font-black text-rose-950">Partner Account Removed</h3>
+        <p class="text-xs text-rose-800 leading-relaxed">
+          The book stall partnership for <strong>${stall.stall_name}</strong> has been revoked by administration.
+        </p>
+        ${stall.removal_reason ? `
+          <div class="bg-white/80 p-3 rounded-lg border border-rose-200 text-xs text-rose-900 font-medium">
+            <strong>Removal Reason:</strong> ${stall.removal_reason}
+          </div>
+        ` : ''}
+        <button onclick="switchToSellerRole()" class="bg-rose-800 hover:bg-rose-900 text-white font-bold px-4 py-2 rounded-lg text-xs shadow transition">
+          Go to Student / Marketplace Dashboard
+        </button>
+      </div>
+    `;
+    return;
+  }
+
   if (stall.approval_status !== 'approved') {
     container.innerHTML = `
       <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-8 text-center space-y-4 max-w-xl mx-auto">
         <span class="text-4xl block">⏳</span>
         <h3 class="text-lg font-bold text-slate-900">Application Awaiting Admin Approval</h3>
         <p class="text-xs text-slate-600">
-          Your book stall application for <strong>${stall.stall_name}</strong> (Licence: ${stall.licence_number}) is under review by the Administrator. You will be granted full access upon verification.
+          Your book stall application for <strong>${stall.stall_name}</strong> (Licence: ${stall.licence_number || stall.trade_license_number || 'Under Review'}) is under review by the Administrator. You will be granted full access upon verification.
         </p>
         <button onclick="switchToSellerRole()" class="bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold px-4 py-2 rounded-lg text-xs">
           Return to Seller Dashboard
@@ -7305,13 +7455,56 @@ function renderRaddiOwnerDashboard(container) {
     return;
   }
 
+  if (scrap.approval_status === 'suspended') {
+    container.innerHTML = `
+      <div class="bg-amber-50 rounded-xl shadow-sm border border-amber-300 p-8 text-center space-y-4 max-w-xl mx-auto">
+        <span class="text-4xl block">⏸️</span>
+        <h3 class="text-lg font-black text-amber-950">Scrap Recycling Depot Suspended</h3>
+        <p class="text-xs text-amber-800 leading-relaxed">
+          Your scrap recycling depot for <strong>${scrap.business_name}</strong> is currently suspended by the platform administrator.
+        </p>
+        ${scrap.suspension_reason ? `
+          <div class="bg-white/80 p-3 rounded-lg border border-amber-200 text-xs text-amber-900 font-medium">
+            <strong>Suspension Reason:</strong> ${scrap.suspension_reason}
+          </div>
+        ` : ''}
+        <p class="text-[11px] text-amber-700">All recycler console operations and pickup assignments are paused. Contact <a href="mailto:support@secondshelf.in" class="underline font-bold">support@secondshelf.in</a> for inquiries.</p>
+        <button onclick="switchToSellerRole()" class="bg-amber-800 hover:bg-amber-900 text-white font-bold px-4 py-2 rounded-lg text-xs shadow transition">
+          Go to Student / Marketplace Dashboard
+        </button>
+      </div>
+    `;
+    return;
+  }
+
+  if (scrap.approval_status === 'removed') {
+    container.innerHTML = `
+      <div class="bg-rose-50 rounded-xl shadow-sm border border-rose-300 p-8 text-center space-y-4 max-w-xl mx-auto">
+        <span class="text-4xl block">🚫</span>
+        <h3 class="text-lg font-black text-rose-950">Partner Account Removed</h3>
+        <p class="text-xs text-rose-800 leading-relaxed">
+          The scrap depot partnership for <strong>${scrap.business_name}</strong> has been revoked by administration.
+        </p>
+        ${scrap.removal_reason ? `
+          <div class="bg-white/80 p-3 rounded-lg border border-rose-200 text-xs text-rose-900 font-medium">
+            <strong>Removal Reason:</strong> ${scrap.removal_reason}
+          </div>
+        ` : ''}
+        <button onclick="switchToSellerRole()" class="bg-rose-800 hover:bg-rose-900 text-white font-bold px-4 py-2 rounded-lg text-xs shadow transition">
+          Go to Student / Marketplace Dashboard
+        </button>
+      </div>
+    `;
+    return;
+  }
+
   if (scrap.approval_status !== 'approved') {
     container.innerHTML = `
       <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-8 text-center space-y-4 max-w-xl mx-auto">
         <span class="text-4xl block">⏳</span>
         <h3 class="text-lg font-bold text-slate-900">Application Awaiting Admin Verification</h3>
         <p class="text-xs text-slate-600">
-          Your scrap yard application for <strong>${scrap.business_name}</strong> (Licence: ${scrap.licence_number}) is under review by the Administrator. You will be activated upon inspection.
+          Your scrap yard application for <strong>${scrap.business_name}</strong> (Licence: ${scrap.licence_number || scrap.trade_license_number || 'Under Review'}) is under review by the Administrator. You will be activated upon inspection.
         </p>
         <button onclick="switchToSellerRole()" class="bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold px-4 py-2 rounded-lg text-xs">
           Return to Seller Dashboard
@@ -7520,6 +7713,9 @@ function renderAdminDashboard(container) {
         <button onclick="setAdminTab('approvals')" id="admin-tab-approvals" class="pb-2 border-b-2 border-transparent text-slate-500 hover:text-slate-800 font-bold whitespace-nowrap px-2">
           📋 Partner Approvals (${pendingStalls.length + pendingScrap.length})
         </button>
+        <button onclick="setAdminTab('owner-management')" id="admin-tab-owner-management" class="pb-2 border-b-2 border-transparent text-slate-500 hover:text-slate-800 font-bold whitespace-nowrap px-2">
+          🏢 Owner Management (${(state.bookStalls || []).filter(s => s.approval_status === 'approved').length + (state.scrapOwners || []).filter(r => r.approval_status === 'approved').length})
+        </button>
         <button onclick="setAdminTab('sessions')" id="admin-tab-sessions" class="pb-2 border-b-2 border-transparent text-slate-500 hover:text-slate-800 font-bold whitespace-nowrap px-2">
           🚪 Live User Entry & Exit
         </button>
@@ -7549,7 +7745,7 @@ function renderAdminDashboard(container) {
 }
 
 function setAdminTab(tab) {
-  const tabs = ['analytics', 'stall-scores', 'approvals', 'sessions', 'users', 'website', 'complaints', 'guidelines', 'audit'];
+  const tabs = ['analytics', 'stall-scores', 'approvals', 'owner-management', 'sessions', 'users', 'website', 'complaints', 'guidelines', 'audit'];
   tabs.forEach(t => {
     const btn = document.getElementById(`admin-tab-${t}`);
     if (btn) {
@@ -8180,6 +8376,11 @@ function setAdminTab(tab) {
     `;
   }
 
+  // TAB: OWNER MANAGEMENT (Verified Book Stalls & Scrap Recycling Owners - Prompt Sections 1 to 6)
+  else if (tab === 'owner-management') {
+    renderOwnerManagementTab(container);
+  }
+
   // TAB 4: SESSIONS (USER ENTRY & EXIT LOGS)
   else if (tab === 'sessions') {
     const sessionLogs = (state.auditLogs || []).filter(a => a.action === 'user_entry' || a.action === 'user_exit' || a.action === 'session_entry' || a.action === 'session_exit');
@@ -8466,17 +8667,1159 @@ async function rejectBusiness(type, id) {
   setAdminTab('approvals');
 }
 
-async function suspendBusiness(type, id) {
-  if (supabase) {
-    if (type === 'stall') {
-      await supabase.from('book_stalls').update({ approval_status: 'suspended' }).eq('id', id);
+// ====================================================================
+// ADMIN OWNER MANAGEMENT (Prompt Sections 1 to 6)
+// ====================================================================
+
+function renderOwnerStatusBadge(status) {
+  const st = (status || 'pending').toLowerCase();
+  switch (st) {
+    case 'approved':
+      return `<span class="inline-flex items-center gap-1 bg-emerald-100 text-emerald-800 text-[11px] font-extrabold px-2.5 py-0.5 rounded-full border border-emerald-300 shadow-sm"><span class="w-1.5 h-1.5 rounded-full bg-emerald-600"></span>Active (Approved)</span>`;
+    case 'suspended':
+      return `<span class="inline-flex items-center gap-1 bg-amber-100 text-amber-900 text-[11px] font-extrabold px-2.5 py-0.5 rounded-full border border-amber-300 shadow-sm"><span class="w-1.5 h-1.5 rounded-full bg-amber-600"></span>Suspended</span>`;
+    case 'removed':
+      return `<span class="inline-flex items-center gap-1 bg-rose-100 text-rose-900 text-[11px] font-extrabold px-2.5 py-0.5 rounded-full border border-rose-300 shadow-sm"><span class="w-1.5 h-1.5 rounded-full bg-rose-600"></span>Removed</span>`;
+    case 'pending':
+      return `<span class="inline-flex items-center gap-1 bg-blue-100 text-blue-800 text-[11px] font-extrabold px-2.5 py-0.5 rounded-full border border-blue-300 shadow-sm"><span class="w-1.5 h-1.5 rounded-full bg-blue-600"></span>Pending</span>`;
+    default:
+      return `<span class="inline-flex items-center gap-1 bg-slate-100 text-slate-800 text-[11px] font-bold px-2.5 py-0.5 rounded-full border border-slate-300">${st}</span>`;
+  }
+}
+
+function renderVerificationBadge(isVerified) {
+  if (isVerified) {
+    return `<span class="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200"><span>✓</span> Verified</span>`;
+  } else {
+    return `<span class="inline-flex items-center gap-1 text-[11px] font-bold text-slate-500 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">Unverified</span>`;
+  }
+}
+
+function renderOwnerManagementTab(container) {
+  const stalls = (state.bookStalls || []).map(s => {
+    const email = s.profiles?.email || (state.profiles || []).find(p => p.id === s.user_id)?.email || s.phone || 'N/A';
+    const phone = s.phone || s.profiles?.phone || 'N/A';
+    const ownerName = s.owner_name || s.profiles?.full_name || 'Bookstore Owner';
+    const isVerified = Boolean(s.is_approved || s.approval_status === 'approved' || s.profiles?.is_verified);
+    const regDate = s.created_at ? new Date(s.created_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : 'N/A';
+    const location = [s.city, s.district, s.state].filter(Boolean).join(', ') || 'Karnataka';
+    const status = (s.approval_status || 'pending').toLowerCase();
+    return { ...s, email, phone, ownerName, isVerified, regDate, location, status };
+  });
+
+  const scraps = (state.scrapOwners || []).map(r => {
+    const email = r.profiles?.email || (state.profiles || []).find(p => p.id === r.user_id)?.email || r.phone || 'N/A';
+    const phone = r.phone || r.profiles?.phone || 'N/A';
+    const ownerName = r.owner_name || r.profiles?.full_name || 'Scrap Yard Operator';
+    const isVerified = Boolean(r.is_approved || r.approval_status === 'approved' || r.profiles?.is_verified);
+    const regDate = r.created_at ? new Date(r.created_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : 'N/A';
+    const location = [r.city, r.district, r.state].filter(Boolean).join(', ') || 'Karnataka';
+    const status = (r.approval_status || 'pending').toLowerCase();
+    return { ...r, email, phone, ownerName, isVerified, regDate, location, status };
+  });
+
+  const countActiveStalls = stalls.filter(s => s.status === 'approved').length;
+  const countActiveScraps = scraps.filter(r => r.status === 'approved').length;
+  const countSuspended = stalls.filter(s => s.status === 'suspended').length + scraps.filter(r => r.status === 'suspended').length;
+  const countRemoved = stalls.filter(s => s.status === 'removed').length + scraps.filter(r => r.status === 'removed').length;
+
+  const ownerAuditLogs = (state.auditLogs || []).filter(l => 
+    ['suspend_owner', 'reactivate_owner', 'remove_owner', 'partner_application', 'partner_approved', 'partner_rejected', 'stall_review'].includes(l.action) ||
+    ['book_stall', 'scrap_owner', 'stall', 'raddi'].includes(l.target_type)
+  );
+
+  container.innerHTML = `
+    <div class="space-y-6">
+      <!-- Header & Search/Filter Controls -->
+      <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-6 space-y-4">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b pb-4">
+          <div>
+            <div class="flex items-center gap-2">
+              <span class="text-xl">🏢</span>
+              <h3 class="font-extrabold text-base text-slate-900">Owner Management & Access Governance</h3>
+            </div>
+            <p class="text-xs text-slate-500 mt-0.5">
+              Administer verified book stalls and scrap recycling partners. Manage operational clearances, temporary suspensions, and account deactivations.
+            </p>
+          </div>
+          <div class="flex items-center gap-2">
+            <button onclick="refreshOwnerManagementData()" class="bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold px-3 py-1.5 rounded-lg text-xs border border-slate-300 transition flex items-center gap-1.5 shadow-sm">
+              <span>🔄</span> Refresh Data
+            </button>
+          </div>
+        </div>
+
+        <!-- 4 Summary KPI Cards -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div class="bg-emerald-50/70 border border-emerald-200 p-3.5 rounded-xl">
+            <div class="text-[11px] font-bold text-emerald-800 uppercase tracking-wide">Verified Book Stalls</div>
+            <div class="text-2xl font-black text-emerald-950 mt-1">${countActiveStalls}</div>
+            <div class="text-[10px] text-emerald-700 font-medium mt-0.5">Active Marketplace Stores</div>
+          </div>
+          <div class="bg-teal-50/70 border border-teal-200 p-3.5 rounded-xl">
+            <div class="text-[11px] font-bold text-teal-800 uppercase tracking-wide">Verified Scrap Recyclers</div>
+            <div class="text-2xl font-black text-teal-950 mt-1">${countActiveScraps}</div>
+            <div class="text-[10px] text-teal-700 font-medium mt-0.5">Authorized Bulk Depots</div>
+          </div>
+          <div class="bg-amber-50/70 border border-amber-200 p-3.5 rounded-xl">
+            <div class="text-[11px] font-bold text-amber-800 uppercase tracking-wide">Suspended Partners</div>
+            <div class="text-2xl font-black text-amber-950 mt-1">${countSuspended}</div>
+            <div class="text-[10px] text-amber-700 font-medium mt-0.5">Temporary Access Hold</div>
+          </div>
+          <div class="bg-rose-50/70 border border-rose-200 p-3.5 rounded-xl">
+            <div class="text-[11px] font-bold text-rose-800 uppercase tracking-wide">Removed Partners</div>
+            <div class="text-2xl font-black text-rose-950 mt-1">${countRemoved}</div>
+            <div class="text-[10px] text-rose-700 font-medium mt-0.5">Revoked & Preserved</div>
+          </div>
+        </div>
+
+        <!-- Filter Bar -->
+        <div class="flex flex-col sm:flex-row items-center gap-3 pt-2">
+          <div class="relative flex-1 w-full">
+            <input 
+              type="text" 
+              id="owner-mgmt-search" 
+              oninput="filterOwnerManagementList()" 
+              placeholder="Search by business, owner name, email, phone, city..." 
+              class="w-full text-xs pl-8 pr-3 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
+            >
+            <span class="absolute left-2.5 top-2.5 text-slate-400 text-xs">🔍</span>
+          </div>
+          <div class="flex items-center gap-2 w-full sm:w-auto">
+            <label for="owner-mgmt-status-filter" class="text-xs font-bold text-slate-600 whitespace-nowrap">Filter Status:</label>
+            <select 
+              id="owner-mgmt-status-filter" 
+              onchange="filterOwnerManagementList()" 
+              class="text-xs p-2 rounded-lg border border-slate-300 font-semibold text-slate-700 focus:ring-2 focus:ring-emerald-500 outline-none w-full sm:w-auto"
+            >
+              <option value="all">All Statuses (Active, Suspended, Removed, Pending)</option>
+              <option value="approved">Active / Approved Only</option>
+              <option value="suspended">Suspended Only</option>
+              <option value="removed">Removed Only</option>
+              <option value="pending">Pending Only</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <!-- SECTION 1: VERIFIED BOOK STALL OWNERS (Prompt Section 1) -->
+      <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-6 space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b pb-3">
+          <div class="flex items-center gap-2">
+            <span class="text-lg">📚</span>
+            <h4 class="font-extrabold text-sm text-slate-900 uppercase tracking-wider">Verified Book Stall Owners (${stalls.length})</h4>
+          </div>
+          <span class="text-[11px] text-slate-500 font-medium">Physical bookstore partners across Karnataka</span>
+        </div>
+
+        ${stalls.length === 0 ? `
+          <div class="p-8 text-center bg-slate-50 rounded-xl border border-dashed border-slate-300 text-slate-500 text-xs">
+            No book stall records registered in database.
+          </div>
+        ` : `
+          <div class="overflow-x-auto" style="scrollbar-width: thin;">
+            <table class="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr class="bg-slate-50 text-slate-600 font-bold border-b border-slate-200 text-[11px]">
+                  <th class="py-2.5 px-3">Owner & Bookstore</th>
+                  <th class="py-2.5 px-3">Contact & Email</th>
+                  <th class="py-2.5 px-3">Location</th>
+                  <th class="py-2.5 px-3">Registered</th>
+                  <th class="py-2.5 px-3">Verification</th>
+                  <th class="py-2.5 px-3">Account Status</th>
+                  <th class="py-2.5 px-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100" id="table-stalls-body">
+                ${stalls.map(s => `
+                  <tr 
+                    class="hover:bg-slate-50/80 transition stall-row" 
+                    data-owner-row="stall" 
+                    data-status="${s.status}" 
+                    data-search="${(s.stall_name + ' ' + s.ownerName + ' ' + s.email + ' ' + s.phone + ' ' + s.location).toLowerCase()}"
+                  >
+                    <td class="py-3 px-3">
+                      <div class="font-bold text-slate-900 text-xs">${s.stall_name}</div>
+                      <div class="text-[11px] text-slate-600 font-medium mt-0.5">👤 ${s.ownerName}</div>
+                      <div class="text-[10px] text-slate-400 font-mono mt-0.5">Licence: ${s.trade_license_number || s.licence_number || 'N/A'}</div>
+                    </td>
+                    <td class="py-3 px-3">
+                      <div class="font-mono text-slate-800 text-[11px]">${s.email}</div>
+                      <div class="text-slate-600 text-[11px] mt-0.5">📞 ${s.phone}</div>
+                    </td>
+                    <td class="py-3 px-3">
+                      <div class="text-slate-800 font-medium text-[11px]">${s.city || 'Karnataka'}</div>
+                      <div class="text-[10px] text-slate-500">${s.district || ''} ${s.pincode ? `• PIN ${s.pincode}` : ''}</div>
+                    </td>
+                    <td class="py-3 px-3 text-slate-600 text-[11px] whitespace-nowrap">
+                      ${s.regDate}
+                    </td>
+                    <td class="py-3 px-3 whitespace-nowrap">
+                      ${renderVerificationBadge(s.isVerified)}
+                    </td>
+                    <td class="py-3 px-3 whitespace-nowrap">
+                      ${renderOwnerStatusBadge(s.status)}
+                      ${s.suspension_reason ? `<div class="text-[10px] text-amber-700 italic truncate max-w-[130px]" title="${s.suspension_reason}">Reason: ${s.suspension_reason}</div>` : ''}
+                      ${s.removal_reason ? `<div class="text-[10px] text-rose-700 italic truncate max-w-[130px]" title="${s.removal_reason}">Reason: ${s.removal_reason}</div>` : ''}
+                    </td>
+                    <td class="py-3 px-3 text-right whitespace-nowrap">
+                      <div class="flex items-center justify-end gap-1.5">
+                        <button 
+                          onclick="openOwnerDetailsModal('stall', '${s.id}')" 
+                          class="bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold px-2.5 py-1 rounded text-[11px] border border-slate-300 transition shadow-sm"
+                          title="View Full Profile Dossier"
+                        >
+                          👁️ Details
+                        </button>
+
+                        ${s.status === 'approved' ? `
+                          <button 
+                            onclick="openSuspendOwnerModal('stall', '${s.id}')" 
+                            class="bg-amber-500 hover:bg-amber-600 text-white font-bold px-2.5 py-1 rounded text-[11px] shadow-sm transition"
+                            title="Temporarily suspend stall operations"
+                          >
+                            ⏸️ Suspend
+                          </button>
+                          <button 
+                            onclick="openRemoveOwnerModal('stall', '${s.id}')" 
+                            class="bg-rose-600 hover:bg-rose-700 text-white font-bold px-2.5 py-1 rounded text-[11px] shadow-sm transition"
+                            title="Remove partner and revoke access"
+                          >
+                            🗑️ Remove
+                          </button>
+                        ` : ''}
+
+                        ${s.status === 'suspended' ? `
+                          <button 
+                            onclick="reactivateBusiness('stall', '${s.id}')" 
+                            class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-2.5 py-1 rounded text-[11px] shadow-sm transition"
+                            title="Reactivate partner account"
+                          >
+                            ▶️ Reactivate
+                          </button>
+                          <button 
+                            onclick="openRemoveOwnerModal('stall', '${s.id}')" 
+                            class="bg-rose-600 hover:bg-rose-700 text-white font-bold px-2.5 py-1 rounded text-[11px] shadow-sm transition"
+                            title="Remove partner permanently"
+                          >
+                            🗑️ Remove
+                          </button>
+                        ` : ''}
+
+                        ${s.status === 'removed' ? `
+                          <button 
+                            onclick="reactivateBusiness('stall', '${s.id}')" 
+                            class="bg-emerald-700 hover:bg-emerald-800 text-white font-bold px-2.5 py-1 rounded text-[11px] shadow-sm transition"
+                            title="Restore partner account"
+                          >
+                            🔄 Restore
+                          </button>
+                          <span class="text-[10px] text-rose-700 font-semibold bg-rose-50 px-2 py-0.5 rounded border border-rose-200">Revoked</span>
+                        ` : ''}
+
+                        ${s.status === 'pending' ? `
+                          <button 
+                            onclick="approveBusiness('stall', '${s.id}')" 
+                            class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-2.5 py-1 rounded text-[11px] shadow-sm transition"
+                          >
+                            ✅ Approve
+                          </button>
+                          <button 
+                            onclick="rejectBusiness('stall', '${s.id}')" 
+                            class="bg-rose-600 hover:bg-rose-700 text-white font-bold px-2.5 py-1 rounded text-[11px] shadow-sm transition"
+                          >
+                            ❌ Reject
+                          </button>
+                        ` : ''}
+                      </div>
+                    </td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        `}
+      </div>
+
+      <!-- SECTION 2: VERIFIED SCRAP / RECYCLING OWNERS (Prompt Section 1) -->
+      <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-6 space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b pb-3">
+          <div class="flex items-center gap-2">
+            <span class="text-lg">♻️</span>
+            <h4 class="font-extrabold text-sm text-slate-900 uppercase tracking-wider">Verified Scrap / Recycling Owners (${scraps.length})</h4>
+          </div>
+          <span class="text-[11px] text-slate-500 font-medium">Authorized bulk paper recycling depots</span>
+        </div>
+
+        ${scraps.length === 0 ? `
+          <div class="p-8 text-center bg-slate-50 rounded-xl border border-dashed border-slate-300 text-slate-500 text-xs">
+            No scrap depot records registered in database.
+          </div>
+        ` : `
+          <div class="overflow-x-auto" style="scrollbar-width: thin;">
+            <table class="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr class="bg-slate-50 text-slate-600 font-bold border-b border-slate-200 text-[11px]">
+                  <th class="py-2.5 px-3">Owner & Depot</th>
+                  <th class="py-2.5 px-3">Contact & Email</th>
+                  <th class="py-2.5 px-3">Location</th>
+                  <th class="py-2.5 px-3">Registered</th>
+                  <th class="py-2.5 px-3">Verification</th>
+                  <th class="py-2.5 px-3">Account Status</th>
+                  <th class="py-2.5 px-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100" id="table-scraps-body">
+                ${scraps.map(r => `
+                  <tr 
+                    class="hover:bg-slate-50/80 transition scrap-row" 
+                    data-owner-row="scrap" 
+                    data-status="${r.status}" 
+                    data-search="${(r.business_name + ' ' + r.ownerName + ' ' + r.email + ' ' + r.phone + ' ' + r.location).toLowerCase()}"
+                  >
+                    <td class="py-3 px-3">
+                      <div class="font-bold text-slate-900 text-xs">${r.business_name}</div>
+                      <div class="text-[11px] text-slate-600 font-medium mt-0.5">👤 ${r.ownerName}</div>
+                      <div class="text-[10px] text-slate-400 font-mono mt-0.5">Licence: ${r.trade_license_number || r.licence_number || 'N/A'}</div>
+                    </td>
+                    <td class="py-3 px-3">
+                      <div class="font-mono text-slate-800 text-[11px]">${r.email}</div>
+                      <div class="text-slate-600 text-[11px] mt-0.5">📞 ${r.phone}</div>
+                    </td>
+                    <td class="py-3 px-3">
+                      <div class="text-slate-800 font-medium text-[11px]">${r.city || 'Karnataka'}</div>
+                      <div class="text-[10px] text-slate-500">${r.district || ''} ${r.pincode ? `• PIN ${r.pincode}` : ''}</div>
+                    </td>
+                    <td class="py-3 px-3 text-slate-600 text-[11px] whitespace-nowrap">
+                      ${r.regDate}
+                    </td>
+                    <td class="py-3 px-3 whitespace-nowrap">
+                      ${renderVerificationBadge(r.isVerified)}
+                    </td>
+                    <td class="py-3 px-3 whitespace-nowrap">
+                      ${renderOwnerStatusBadge(r.status)}
+                      ${r.suspension_reason ? `<div class="text-[10px] text-amber-700 italic truncate max-w-[130px]" title="${r.suspension_reason}">Reason: ${r.suspension_reason}</div>` : ''}
+                      ${r.removal_reason ? `<div class="text-[10px] text-rose-700 italic truncate max-w-[130px]" title="${r.removal_reason}">Reason: ${r.removal_reason}</div>` : ''}
+                    </td>
+                    <td class="py-3 px-3 text-right whitespace-nowrap">
+                      <div class="flex items-center justify-end gap-1.5">
+                        <button 
+                          onclick="openOwnerDetailsModal('raddi', '${r.id}')" 
+                          class="bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold px-2.5 py-1 rounded text-[11px] border border-slate-300 transition shadow-sm"
+                          title="View Full Profile Dossier"
+                        >
+                          👁️ Details
+                        </button>
+
+                        ${r.status === 'approved' ? `
+                          <button 
+                            onclick="openSuspendOwnerModal('raddi', '${r.id}')" 
+                            class="bg-amber-500 hover:bg-amber-600 text-white font-bold px-2.5 py-1 rounded text-[11px] shadow-sm transition"
+                            title="Temporarily suspend scrap operations"
+                          >
+                            ⏸️ Suspend
+                          </button>
+                          <button 
+                            onclick="openRemoveOwnerModal('raddi', '${r.id}')" 
+                            class="bg-rose-600 hover:bg-rose-700 text-white font-bold px-2.5 py-1 rounded text-[11px] shadow-sm transition"
+                            title="Remove partner and revoke access"
+                          >
+                            🗑️ Remove
+                          </button>
+                        ` : ''}
+
+                        ${r.status === 'suspended' ? `
+                          <button 
+                            onclick="reactivateBusiness('raddi', '${r.id}')" 
+                            class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-2.5 py-1 rounded text-[11px] shadow-sm transition"
+                            title="Reactivate partner account"
+                          >
+                            ▶️ Reactivate
+                          </button>
+                          <button 
+                            onclick="openRemoveOwnerModal('raddi', '${r.id}')" 
+                            class="bg-rose-600 hover:bg-rose-700 text-white font-bold px-2.5 py-1 rounded text-[11px] shadow-sm transition"
+                            title="Remove partner permanently"
+                          >
+                            🗑️ Remove
+                          </button>
+                        ` : ''}
+
+                        ${r.status === 'removed' ? `
+                          <button 
+                            onclick="reactivateBusiness('raddi', '${r.id}')" 
+                            class="bg-emerald-700 hover:bg-emerald-800 text-white font-bold px-2.5 py-1 rounded text-[11px] shadow-sm transition"
+                            title="Restore partner account"
+                          >
+                            🔄 Restore
+                          </button>
+                          <span class="text-[10px] text-rose-700 font-semibold bg-rose-50 px-2 py-0.5 rounded border border-rose-200">Revoked</span>
+                        ` : ''}
+
+                        ${r.status === 'pending' ? `
+                          <button 
+                            onclick="approveBusiness('raddi', '${r.id}')" 
+                            class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-2.5 py-1 rounded text-[11px] shadow-sm transition"
+                          >
+                            ✅ Approve
+                          </button>
+                          <button 
+                            onclick="rejectBusiness('raddi', '${r.id}')" 
+                            class="bg-rose-600 hover:bg-rose-700 text-white font-bold px-2.5 py-1 rounded text-[11px] shadow-sm transition"
+                          >
+                            ❌ Reject
+                          </button>
+                        ` : ''}
+                      </div>
+                    </td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        `}
+      </div>
+
+      <!-- SECTION 3: OWNER ACTIVITY HISTORY (SECURITY AUDIT TRAIL - Prompt Section 6) -->
+      <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-6 space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b pb-3">
+          <div class="flex items-center gap-2">
+            <span class="text-lg">🔒</span>
+            <h4 class="font-extrabold text-sm text-slate-900 uppercase tracking-wider">Owner Activity History (Security Audit Trail)</h4>
+          </div>
+          <span class="text-[11px] text-slate-500 font-medium">Logged changes in partner authorization and status</span>
+        </div>
+
+        ${ownerAuditLogs.length === 0 ? `
+          <div class="p-8 text-center bg-slate-50 rounded-xl border border-dashed border-slate-300 text-slate-500 text-xs">
+            No owner administrative actions recorded in ledger yet.
+          </div>
+        ` : `
+          <div class="space-y-2">
+            ${ownerAuditLogs.slice(0, 30).map(l => {
+              const dt = l.created_at ? new Date(l.created_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : 'Recent';
+              const action = l.action || 'admin_action';
+              let badgeColor = 'bg-slate-100 text-slate-700 border-slate-300';
+              let icon = '📝';
+              if (action.includes('suspend')) { badgeColor = 'bg-amber-100 text-amber-900 border-amber-300'; icon = '⏸️'; }
+              else if (action.includes('reactivate') || action.includes('approved')) { badgeColor = 'bg-emerald-100 text-emerald-900 border-emerald-300'; icon = '✅'; }
+              else if (action.includes('remove') || action.includes('reject')) { badgeColor = 'bg-rose-100 text-rose-900 border-rose-300'; icon = '🗑️'; }
+
+              const biz = l.details?.business_name || l.details?.stall_name || l.details?.applicant_name || l.target_type || 'Partner';
+              const reason = l.details?.reason || l.details?.message || '';
+              const admin = l.details?.admin_email || (l.admin_id ? `Admin ${l.admin_id.slice(0, 8)}...` : 'Administrator');
+
+              return `
+                <div class="p-3 rounded-lg border border-slate-200 bg-slate-50/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                  <div class="flex items-start sm:items-center gap-2.5">
+                    <span class="text-base">${icon}</span>
+                    <div>
+                      <div class="flex items-center gap-2">
+                        <span class="px-2 py-0.5 rounded text-[10px] font-extrabold border ${badgeColor}">
+                          ${action.toUpperCase()}
+                        </span>
+                        <strong class="text-slate-900 font-bold">${biz}</strong>
+                        <span class="text-slate-400 text-[10px]">(${l.target_type || 'partner'})</span>
+                      </div>
+                      ${reason ? `<div class="text-[11px] text-slate-600 mt-0.5"><span class="font-semibold text-slate-700">Reason:</span> ${reason}</div>` : ''}
+                      <div class="text-[10px] text-slate-400 mt-0.5">By: <span class="font-mono text-slate-600">${admin}</span></div>
+                    </div>
+                  </div>
+                  <div class="text-[11px] font-mono text-slate-500 whitespace-nowrap self-end sm:self-center">
+                    ${dt}
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        `}
+      </div>
+    </div>
+  `;
+}
+
+function filterOwnerManagementList() {
+  const query = (document.getElementById('owner-mgmt-search')?.value || '').toLowerCase().trim();
+  const filter = (document.getElementById('owner-mgmt-status-filter')?.value || 'all').toLowerCase().trim();
+
+  const rows = document.querySelectorAll('#table-stalls-body tr[data-owner-row], #table-scraps-body tr[data-owner-row]');
+  rows.forEach(r => {
+    const status = (r.getAttribute('data-status') || '').toLowerCase();
+    const searchBlob = (r.getAttribute('data-search') || '').toLowerCase();
+
+    const matchesFilter = filter === 'all' || status === filter;
+    const matchesSearch = !query || searchBlob.includes(query);
+
+    if (matchesFilter && matchesSearch) {
+      r.style.display = '';
     } else {
-      await supabase.from('scrap_owners').update({ approval_status: 'suspended' }).eq('id', id);
+      r.style.display = 'none';
+    }
+  });
+}
+
+async function refreshOwnerManagementData() {
+  showToast('Refreshing owner management records from Supabase...', 'info');
+  await refreshRequestsAndOffers();
+  setAdminTab('owner-management');
+  showToast('Owner records up to date.', 'success');
+}
+
+// --------------------------------------------------------------------
+// OWNER DETAILS MODAL
+// --------------------------------------------------------------------
+function openOwnerDetailsModal(type, id) {
+  const isStall = type === 'stall' || type === 'book_stall';
+  const item = isStall ? (state.bookStalls || []).find(s => s.id === id) : (state.scrapOwners || []).find(r => r.id === id);
+
+  if (!item) {
+    showToast('Record not found.', 'error');
+    return;
+  }
+
+  const email = item.profiles?.email || (state.profiles || []).find(p => p.id === item.user_id)?.email || item.phone || 'N/A';
+  const phone = item.phone || item.profiles?.phone || 'N/A';
+  const ownerName = item.owner_name || item.profiles?.full_name || 'Business Owner';
+  const bizName = isStall ? (item.stall_name || 'Book Stall Partner') : (item.business_name || 'Scrap Recycling Depot');
+  const status = (item.approval_status || 'pending').toLowerCase();
+  const isVerified = Boolean(item.is_approved || status === 'approved' || item.profiles?.is_verified);
+  const regDate = item.created_at ? new Date(item.created_at).toLocaleString('en-IN', { dateStyle: 'long', timeStyle: 'short' }) : 'N/A';
+  const tradeLic = item.trade_license_number || item.licence_number || 'N/A';
+
+  // Activity counts
+  const offersCount = isStall 
+    ? (state.bookOffers || []).filter(o => o.stall_id === id).length 
+    : (state.scrapOffers || []).filter(o => o.scrap_owner_id === id).length;
+  const txCount = (state.transactions || []).filter(t => t.stall_id === id || t.scrap_owner_id === id || t.receiver_id === item.user_id).length;
+
+  const titleEl = document.getElementById('owner-details-title');
+  const subtitleEl = document.getElementById('owner-details-subtitle');
+  const iconEl = document.getElementById('owner-details-icon');
+  const contentEl = document.getElementById('owner-details-content');
+  const actionsEl = document.getElementById('owner-details-actions');
+
+  if (titleEl) titleEl.textContent = bizName;
+  if (subtitleEl) subtitleEl.textContent = `${isStall ? 'Bookstore Partner' : 'Scrap Recycling Depot'} • Registered Dossier`;
+  if (iconEl) iconEl.textContent = isStall ? '📚' : '♻️';
+
+  if (contentEl) {
+    contentEl.innerHTML = `
+      <div class="space-y-3.5">
+        <!-- Status & Verification Row -->
+        <div class="flex items-center justify-between p-3 bg-slate-50 rounded-xl border border-slate-200">
+          <div class="space-y-0.5">
+            <div class="text-[10px] uppercase font-bold text-slate-500">Account Status</div>
+            <div>${renderOwnerStatusBadge(status)}</div>
+          </div>
+          <div class="text-right space-y-0.5">
+            <div class="text-[10px] uppercase font-bold text-slate-500">Verification</div>
+            <div>${renderVerificationBadge(isVerified)}</div>
+          </div>
+        </div>
+
+        ${item.suspension_reason ? `
+          <div class="p-3 bg-amber-50 rounded-xl border border-amber-200 text-amber-900 text-xs">
+            <strong class="block font-bold text-amber-950 mb-1">⏸️ Active Suspension Notice:</strong>
+            <p>${item.suspension_reason}</p>
+            ${item.suspended_at ? `<div class="text-[10px] text-amber-700 mt-1">Suspended at: ${new Date(item.suspended_at).toLocaleString()}</div>` : ''}
+          </div>
+        ` : ''}
+
+        ${item.removal_reason ? `
+          <div class="p-3 bg-rose-50 rounded-xl border border-rose-200 text-rose-900 text-xs">
+            <strong class="block font-bold text-rose-950 mb-1">🚫 Removal Record:</strong>
+            <p>${item.removal_reason}</p>
+            ${item.removed_at ? `<div class="text-[10px] text-rose-700 mt-1">Removed at: ${new Date(item.removed_at).toLocaleString()}</div>` : ''}
+          </div>
+        ` : ''}
+
+        <!-- Business & Owner Information -->
+        <div class="grid grid-cols-2 gap-2.5 p-3.5 rounded-xl border border-slate-200 bg-white">
+          <div>
+            <span class="text-slate-400 font-medium text-[11px] block">Owner / Applicant</span>
+            <strong class="text-slate-900 font-bold block">${ownerName}</strong>
+          </div>
+          <div>
+            <span class="text-slate-400 font-medium text-[11px] block">Business Name</span>
+            <strong class="text-slate-900 font-bold block">${bizName}</strong>
+          </div>
+          <div>
+            <span class="text-slate-400 font-medium text-[11px] block">Email Address</span>
+            <span class="font-mono text-slate-800 block truncate" title="${email}">${email}</span>
+          </div>
+          <div>
+            <span class="text-slate-400 font-medium text-[11px] block">Phone / WhatsApp</span>
+            <span class="text-slate-800 block">${phone}</span>
+          </div>
+          <div>
+            <span class="text-slate-400 font-medium text-[11px] block">Trade Licence #</span>
+            <span class="font-mono text-slate-800 block">${tradeLic}</span>
+          </div>
+          <div>
+            <span class="text-slate-400 font-medium text-[11px] block">Registration Date</span>
+            <span class="text-slate-700 block">${regDate}</span>
+          </div>
+        </div>
+
+        <!-- Location Information -->
+        <div class="p-3.5 rounded-xl border border-slate-200 bg-white space-y-1">
+          <span class="text-slate-400 font-medium text-[11px] block">Physical Operating Address</span>
+          <div class="text-slate-800 font-medium">${item.address || 'Karnataka'}</div>
+          <div class="text-slate-600 text-[11px]">
+            ${[item.city, item.district, item.state].filter(Boolean).join(', ')} ${item.pincode ? `• PIN ${item.pincode}` : ''}
+          </div>
+        </div>
+
+        <!-- Marketplace Activity Summary -->
+        <div class="grid grid-cols-2 gap-2">
+          <div class="p-3 rounded-xl border border-slate-200 bg-slate-50 text-center">
+            <div class="text-[10px] uppercase font-bold text-slate-500">${isStall ? 'Offers Made' : 'Quotes Proposed'}</div>
+            <div class="text-xl font-black text-slate-900 mt-0.5">${offersCount}</div>
+          </div>
+          <div class="p-3 rounded-xl border border-slate-200 bg-slate-50 text-center">
+            <div class="text-[10px] uppercase font-bold text-slate-500">Completed Orders</div>
+            <div class="text-xl font-black text-emerald-800 mt-0.5">${txCount}</div>
+          </div>
+        </div>
+
+        <div class="text-[10px] text-slate-400 font-mono text-center truncate">
+          System Record ID: ${item.id} • Auth UID: ${item.user_id || 'N/A'}
+        </div>
+      </div>
+    `;
+  }
+
+  if (actionsEl) {
+    actionsEl.innerHTML = `
+      ${status === 'approved' ? `
+        <button 
+          onclick="closeModal('modal-owner-details'); openSuspendOwnerModal('${type}', '${item.id}');" 
+          class="bg-amber-500 hover:bg-amber-600 text-white font-bold px-3 py-1.5 rounded-lg text-xs shadow-sm transition flex items-center gap-1"
+        >
+          <span>⏸️</span> <span>Suspend Account</span>
+        </button>
+        <button 
+          onclick="closeModal('modal-owner-details'); openRemoveOwnerModal('${type}', '${item.id}');" 
+          class="bg-rose-600 hover:bg-rose-700 text-white font-bold px-3 py-1.5 rounded-lg text-xs shadow-sm transition flex items-center gap-1"
+        >
+          <span>🗑️</span> <span>Remove Owner</span>
+        </button>
+      ` : ''}
+
+      ${status === 'suspended' ? `
+        <button 
+          onclick="closeModal('modal-owner-details'); reactivateBusiness('${type}', '${item.id}');" 
+          class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-3 py-1.5 rounded-lg text-xs shadow-sm transition flex items-center gap-1"
+        >
+          <span>▶️</span> <span>Reactivate Account</span>
+        </button>
+        <button 
+          onclick="closeModal('modal-owner-details'); openRemoveOwnerModal('${type}', '${item.id}');" 
+          class="bg-rose-600 hover:bg-rose-700 text-white font-bold px-3 py-1.5 rounded-lg text-xs shadow-sm transition flex items-center gap-1"
+        >
+          <span>🗑️</span> <span>Remove Owner</span>
+        </button>
+      ` : ''}
+
+      ${status === 'removed' ? `
+        <button 
+          onclick="closeModal('modal-owner-details'); reactivateBusiness('${type}', '${item.id}');" 
+          class="bg-emerald-700 hover:bg-emerald-800 text-white font-bold px-3 py-1.5 rounded-lg text-xs shadow-sm transition flex items-center gap-1"
+        >
+          <span>🔄</span> <span>Restore Account</span>
+        </button>
+      ` : ''}
+    `;
+  }
+
+  document.getElementById('modal-owner-details')?.classList.remove('hidden');
+}
+
+// --------------------------------------------------------------------
+// SUSPEND OWNER MODAL & HANDLERS (Prompt Section 3)
+// --------------------------------------------------------------------
+function openSuspendOwnerModal(type, id) {
+  const isStall = type === 'stall' || type === 'book_stall';
+  const item = isStall ? (state.bookStalls || []).find(s => s.id === id) : (state.scrapOwners || []).find(r => r.id === id);
+
+  if (!item) {
+    showToast('Record not found.', 'error');
+    return;
+  }
+
+  const email = item.profiles?.email || (state.profiles || []).find(p => p.id === item.user_id)?.email || item.phone || 'N/A';
+  const ownerName = item.owner_name || item.profiles?.full_name || 'Business Owner';
+  const bizName = isStall ? (item.stall_name || 'Book Stall Partner') : (item.business_name || 'Scrap Recycling Depot');
+
+  const nameEl = document.getElementById('suspend-owner-name');
+  const bizEl = document.getElementById('suspend-owner-biz');
+  const emailEl = document.getElementById('suspend-owner-email');
+  const typeEl = document.getElementById('suspend-owner-type');
+  const idEl = document.getElementById('suspend-owner-id');
+  const reasonEl = document.getElementById('suspend-owner-reason');
+
+  if (nameEl) nameEl.textContent = ownerName;
+  if (bizEl) bizEl.textContent = bizName;
+  if (emailEl) emailEl.textContent = email;
+  if (typeEl) typeEl.value = type;
+  if (idEl) idEl.value = id;
+  if (reasonEl) reasonEl.value = '';
+
+  document.getElementById('modal-suspend-owner')?.classList.remove('hidden');
+}
+
+async function executeSuspendOwner() {
+  const type = document.getElementById('suspend-owner-type')?.value;
+  const id = document.getElementById('suspend-owner-id')?.value;
+  const reason = document.getElementById('suspend-owner-reason')?.value?.trim();
+
+  if (!id) {
+    showToast('Missing target record ID.', 'error');
+    return;
+  }
+
+  const btn = document.getElementById('btn-confirm-suspend-owner');
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Suspending...';
+  }
+
+  try {
+    await suspendBusiness(type, id, reason);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = `<span>Suspend Account</span> <span>→</span>`;
     }
   }
-  showToast('Partner access suspended.', 'warning');
+}
+
+// --------------------------------------------------------------------
+// REMOVE OWNER MODAL & HANDLERS (Prompt Section 4)
+// --------------------------------------------------------------------
+function openRemoveOwnerModal(type, id) {
+  const isStall = type === 'stall' || type === 'book_stall';
+  const item = isStall ? (state.bookStalls || []).find(s => s.id === id) : (state.scrapOwners || []).find(r => r.id === id);
+
+  if (!item) {
+    showToast('Record not found.', 'error');
+    return;
+  }
+
+  const email = item.profiles?.email || (state.profiles || []).find(p => p.id === item.user_id)?.email || item.phone || 'N/A';
+  const ownerName = item.owner_name || item.profiles?.full_name || 'Business Owner';
+  const bizName = isStall ? (item.stall_name || 'Book Stall Partner') : (item.business_name || 'Scrap Recycling Depot');
+
+  const nameEl = document.getElementById('remove-owner-name');
+  const bizEl = document.getElementById('remove-owner-biz');
+  const emailEl = document.getElementById('remove-owner-email');
+  const typeEl = document.getElementById('remove-owner-type');
+  const idEl = document.getElementById('remove-owner-id');
+  const reasonEl = document.getElementById('remove-owner-reason');
+
+  if (nameEl) nameEl.textContent = ownerName;
+  if (bizEl) bizEl.textContent = bizName;
+  if (emailEl) emailEl.textContent = email;
+  if (typeEl) typeEl.value = type;
+  if (idEl) idEl.value = id;
+  if (reasonEl) reasonEl.value = '';
+
+  document.getElementById('modal-remove-owner')?.classList.remove('hidden');
+}
+
+async function executeRemoveOwner() {
+  const type = document.getElementById('remove-owner-type')?.value;
+  const id = document.getElementById('remove-owner-id')?.value;
+  const reason = document.getElementById('remove-owner-reason')?.value?.trim();
+
+  if (!id) {
+    showToast('Missing target record ID.', 'error');
+    return;
+  }
+
+  const btn = document.getElementById('btn-confirm-remove-owner');
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Removing...';
+  }
+
+  try {
+    await removeBusiness(type, id, reason);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = `<span>Confirm & Remove Owner</span> <span>→</span>`;
+    }
+  }
+}
+
+// --------------------------------------------------------------------
+// CORE ADMINISTRATIVE ACTIONS: SUSPEND, REACTIVATE, REMOVE
+// --------------------------------------------------------------------
+async function suspendBusiness(type, id, reason = '') {
+  if (!state.currentUser || state.currentUser.role !== 'admin') {
+    showToast('Unauthorized: Administrator clearance required.', 'error');
+    return;
+  }
+
+  const isStall = type === 'stall' || type === 'book_stall';
+  const stall = isStall ? (state.bookStalls || []).find(s => s.id === id) : null;
+  const scrap = !isStall ? (state.scrapOwners || []).find(s => s.id === id) : null;
+  const targetUserId = stall?.user_id || scrap?.user_id;
+  const targetBizName = stall?.stall_name || scrap?.business_name || 'Business Partner';
+  const targetOwnerName = stall?.owner_name || scrap?.owner_name || 'Owner';
+  const now = new Date().toISOString();
+
+  if (supabase) {
+    try {
+      if (isStall) {
+        // 1. Update book_stalls table
+        try {
+          await supabase.from('book_stalls').update({
+            approval_status: 'suspended',
+            suspension_reason: reason || 'Administrative suspension',
+            suspended_at: now
+          }).eq('id', id);
+        } catch (colErr) {
+          await supabase.from('book_stalls').update({
+            approval_status: 'suspended'
+          }).eq('id', id);
+        }
+      } else {
+        // 1. Update scrap_owners table
+        try {
+          await supabase.from('scrap_owners').update({
+            approval_status: 'suspended',
+            suspension_reason: reason || 'Administrative suspension',
+            suspended_at: now
+          }).eq('id', id);
+        } catch (colErr) {
+          await supabase.from('scrap_owners').update({
+            approval_status: 'suspended'
+          }).eq('id', id);
+        }
+      }
+
+      // 2. Revoke active owner role to 'seller' and set is_approved = false
+      if (targetUserId) {
+        await syncUserRole(targetUserId, 'seller', false);
+        try {
+          await supabase.from('profiles').update({ is_suspended: true }).eq('id', targetUserId);
+        } catch (pErr) {}
+
+        // 3. Notify owner account (wrapped in try/catch in case of RLS)
+        try {
+          await supabase.from('notifications').insert({
+            user_id: targetUserId,
+            title: 'Account Suspended by Administration ⏸️',
+            message: reason ? `Your partner account for "${targetBizName}" has been temporarily suspended: ${reason}. Please contact support@secondshelf.in.` : `Your partner account for "${targetBizName}" has been temporarily suspended by administration.`,
+            notification_type: 'account_suspended'
+          });
+        } catch (nErr) {}
+      }
+
+      // 4. Record audit log
+      await supabase.from('admin_audit_logs').insert([{
+        admin_id: state.currentUser.id,
+        action: 'suspend_owner',
+        target_type: isStall ? 'book_stall' : 'scrap_owner',
+        target_id: id,
+        details: {
+          owner_id: targetUserId,
+          owner_name: targetOwnerName,
+          business_name: targetBizName,
+          admin_email: state.currentUser.email,
+          reason: reason || 'Administrative suspension',
+          timestamp: now
+        }
+      }]);
+    } catch (e) {
+      console.warn('Error during suspendBusiness remote call:', e);
+    }
+  }
+
+  // Update in-memory state
+  if (stall) {
+    stall.approval_status = 'suspended';
+    stall.is_approved = false;
+    stall.suspension_reason = reason;
+    stall.suspended_at = now;
+  }
+  if (scrap) {
+    scrap.approval_status = 'suspended';
+    scrap.is_approved = false;
+    scrap.suspension_reason = reason;
+    scrap.suspended_at = now;
+  }
+
+  state.auditLogs.unshift({
+    id: 'audit_' + Date.now(),
+    created_at: now,
+    action: 'suspend_owner',
+    target_type: isStall ? 'book_stall' : 'scrap_owner',
+    target_id: id,
+    details: {
+      owner_id: targetUserId,
+      owner_name: targetOwnerName,
+      business_name: targetBizName,
+      admin_email: state.currentUser.email,
+      reason: reason || 'Administrative suspension'
+    }
+  });
+
+  closeModal('modal-suspend-owner');
+  showToast(`Partner account for "${targetBizName}" suspended.`, 'info');
   await refreshRequestsAndOffers();
-  setAdminTab('approvals');
+  setAdminTab('owner-management');
+}
+
+async function reactivateBusiness(type, id) {
+  if (!state.currentUser || state.currentUser.role !== 'admin') {
+    showToast('Unauthorized: Administrator clearance required.', 'error');
+    return;
+  }
+
+  const isStall = type === 'stall' || type === 'book_stall';
+  const stall = isStall ? (state.bookStalls || []).find(s => s.id === id) : null;
+  const scrap = !isStall ? (state.scrapOwners || []).find(s => s.id === id) : null;
+  const targetUserId = stall?.user_id || scrap?.user_id;
+  const targetBizName = stall?.stall_name || scrap?.business_name || 'Business Partner';
+  const targetOwnerName = stall?.owner_name || scrap?.owner_name || 'Owner';
+  const now = new Date().toISOString();
+
+  if (!confirm(`Are you sure you want to reactivate "${targetBizName}"? Full owner dashboard access and new request broadcasts will be restored.`)) {
+    return;
+  }
+
+  if (supabase) {
+    try {
+      if (isStall) {
+        try {
+          await supabase.from('book_stalls').update({
+            approval_status: 'approved',
+            suspension_reason: null,
+            removal_reason: null
+          }).eq('id', id);
+        } catch (colErr) {
+          await supabase.from('book_stalls').update({
+            approval_status: 'approved'
+          }).eq('id', id);
+        }
+      } else {
+        try {
+          await supabase.from('scrap_owners').update({
+            approval_status: 'approved',
+            suspension_reason: null,
+            removal_reason: null
+          }).eq('id', id);
+        } catch (colErr) {
+          await supabase.from('scrap_owners').update({
+            approval_status: 'approved'
+          }).eq('id', id);
+        }
+      }
+
+      // Restore owner role
+      if (targetUserId) {
+        await syncUserRole(targetUserId, isStall ? 'book_stall' : 'raddi_owner', true);
+        try {
+          await supabase.from('profiles').update({
+            is_suspended: false,
+            role: isStall ? 'book_stall' : 'raddi_owner'
+          }).eq('id', targetUserId);
+        } catch (pErr) {}
+
+        // Notify owner
+        try {
+          await supabase.from('notifications').insert({
+            user_id: targetUserId,
+            title: 'Account Reactivated! 🎉',
+            message: `Your partner account for "${targetBizName}" has been reactivated by the administrator. Full access to your console is now restored.`,
+            notification_type: 'account_approved'
+          });
+        } catch (nErr) {}
+      }
+
+      // Record audit log
+      await supabase.from('admin_audit_logs').insert([{
+        admin_id: state.currentUser.id,
+        action: 'reactivate_owner',
+        target_type: isStall ? 'book_stall' : 'scrap_owner',
+        target_id: id,
+        details: {
+          owner_id: targetUserId,
+          owner_name: targetOwnerName,
+          business_name: targetBizName,
+          admin_email: state.currentUser.email,
+          timestamp: now
+        }
+      }]);
+    } catch (e) {
+      console.warn('Error during reactivateBusiness remote call:', e);
+    }
+  }
+
+  // Update in-memory state
+  if (stall) {
+    stall.approval_status = 'approved';
+    stall.is_approved = true;
+    stall.suspension_reason = null;
+    stall.removal_reason = null;
+  }
+  if (scrap) {
+    scrap.approval_status = 'approved';
+    scrap.is_approved = true;
+    scrap.suspension_reason = null;
+    scrap.removal_reason = null;
+  }
+
+  state.auditLogs.unshift({
+    id: 'audit_' + Date.now(),
+    created_at: now,
+    action: 'reactivate_owner',
+    target_type: isStall ? 'book_stall' : 'scrap_owner',
+    target_id: id,
+    details: {
+      owner_id: targetUserId,
+      owner_name: targetOwnerName,
+      business_name: targetBizName,
+      admin_email: state.currentUser.email
+    }
+  });
+
+  closeModal('modal-owner-details');
+  showToast(`Account for "${targetBizName}" reactivated successfully!`, 'success');
+  await refreshRequestsAndOffers();
+  setAdminTab('owner-management');
+}
+
+async function removeBusiness(type, id, reason = '') {
+  if (!state.currentUser || state.currentUser.role !== 'admin') {
+    showToast('Unauthorized: Administrator clearance required.', 'error');
+    return;
+  }
+
+  const isStall = type === 'stall' || type === 'book_stall';
+  const stall = isStall ? (state.bookStalls || []).find(s => s.id === id) : null;
+  const scrap = !isStall ? (state.scrapOwners || []).find(s => s.id === id) : null;
+  const targetUserId = stall?.user_id || scrap?.user_id;
+  const targetBizName = stall?.stall_name || scrap?.business_name || 'Business Partner';
+  const targetOwnerName = stall?.owner_name || scrap?.owner_name || 'Owner';
+  const now = new Date().toISOString();
+
+  if (supabase) {
+    try {
+      if (isStall) {
+        // Safe update keeping all foreign keys and transactions intact
+        try {
+          await supabase.from('book_stalls').update({
+            approval_status: 'removed',
+            removal_reason: reason || 'Administrative removal',
+            removed_at: now
+          }).eq('id', id);
+        } catch (colErr) {
+          try {
+            await supabase.from('book_stalls').update({
+              approval_status: 'removed'
+            }).eq('id', id);
+          } catch (conErr) {
+            await supabase.from('book_stalls').update({
+              approval_status: 'rejected'
+            }).eq('id', id);
+          }
+        }
+      } else {
+        try {
+          await supabase.from('scrap_owners').update({
+            approval_status: 'removed',
+            removal_reason: reason || 'Administrative removal',
+            removed_at: now
+          }).eq('id', id);
+        } catch (colErr) {
+          try {
+            await supabase.from('scrap_owners').update({
+              approval_status: 'removed'
+            }).eq('id', id);
+          } catch (conErr) {
+            await supabase.from('scrap_owners').update({
+              approval_status: 'rejected'
+            }).eq('id', id);
+          }
+        }
+      }
+
+      // Revoke partner role to 'seller'
+      if (targetUserId) {
+        await syncUserRole(targetUserId, 'seller', false);
+        try {
+          await supabase.from('profiles').update({ is_suspended: true, role: 'seller' }).eq('id', targetUserId);
+        } catch (pErr) {}
+
+        // Notify user
+        try {
+          await supabase.from('notifications').insert({
+            user_id: targetUserId,
+            title: 'Partner Partnership Removed',
+            message: reason ? `Your partner account for "${targetBizName}" has been deactivated: ${reason}. Historical transaction records remain safely archived.` : `Your partner account for "${targetBizName}" has been deactivated by administration.`,
+            notification_type: 'account_rejected'
+          });
+        } catch (nErr) {}
+      }
+
+      // Record immutable security audit log (Requirement 4)
+      await supabase.from('admin_audit_logs').insert([{
+        admin_id: state.currentUser.id,
+        action: 'remove_owner',
+        target_type: isStall ? 'book_stall' : 'scrap_owner',
+        target_id: id,
+        details: {
+          owner_id: targetUserId,
+          owner_name: targetOwnerName,
+          business_name: targetBizName,
+          admin_email: state.currentUser.email,
+          reason: reason || 'Administrative removal',
+          timestamp: now
+        }
+      }]);
+    } catch (e) {
+      console.warn('Error during removeBusiness remote call:', e);
+    }
+  }
+
+  // Update in-memory state
+  if (stall) {
+    stall.approval_status = 'removed';
+    stall.is_approved = false;
+    stall.removal_reason = reason;
+    stall.removed_at = now;
+  }
+  if (scrap) {
+    scrap.approval_status = 'removed';
+    scrap.is_approved = false;
+    scrap.removal_reason = reason;
+    scrap.removed_at = now;
+  }
+
+  state.auditLogs.unshift({
+    id: 'audit_' + Date.now(),
+    created_at: now,
+    action: 'remove_owner',
+    target_type: isStall ? 'book_stall' : 'scrap_owner',
+    target_id: id,
+    details: {
+      owner_id: targetUserId,
+      owner_name: targetOwnerName,
+      business_name: targetBizName,
+      admin_email: state.currentUser.email,
+      reason: reason || 'Administrative removal'
+    }
+  });
+
+  closeModal('modal-remove-owner');
+  closeModal('modal-owner-details');
+  showToast(`Partner "${targetBizName}" removed and access revoked. Historical data preserved.`, 'success');
+  await refreshRequestsAndOffers();
+  setAdminTab('owner-management');
 }
 
 // Admin Guidelines Actions

@@ -2719,6 +2719,183 @@
     </div>
   </div>
 
+  <!-- ==================================================================== -->
+  <!-- MODAL: ADMIN REMOVE OWNER CONFIRMATION DIALOG (Requirement 4 & 6)    -->
+  <!-- ==================================================================== -->
+  <div id="modal-remove-owner" class="fixed inset-0 z-50 modal-backdrop hidden overflow-y-auto p-4 flex items-center justify-center">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-lg w-full p-6 text-slate-900 border border-rose-300 max-h-[90vh] flex flex-col">
+      <div class="flex items-center justify-between pb-3 border-b border-rose-100 flex-shrink-0">
+        <div class="flex items-center gap-2.5">
+          <div class="w-10 h-10 rounded-full bg-rose-100 text-rose-700 flex items-center justify-center text-xl font-bold">
+            🗑️
+          </div>
+          <div>
+            <h3 class="text-base font-extrabold text-rose-950">Remove Partner Owner</h3>
+            <span class="text-[11px] text-rose-600 font-semibold">Irrevocable Administrative Action</span>
+          </div>
+        </div>
+        <button onclick="closeModal('modal-remove-owner')" class="text-slate-400 hover:text-slate-700 text-2xl font-bold">&times;</button>
+      </div>
+
+      <div class="overflow-y-auto py-4 flex-1 space-y-3.5 text-xs">
+        <div class="p-3.5 bg-rose-50/80 rounded-xl border border-rose-200 space-y-1.5">
+          <div class="text-[11px] font-bold text-rose-900 uppercase tracking-wide">Target Partner Account:</div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+            <div><span class="text-slate-500 font-medium">Owner Name:</span> <strong id="remove-owner-name" class="text-slate-900 font-bold block truncate">-</strong></div>
+            <div><span class="text-slate-500 font-medium">Business:</span> <strong id="remove-owner-biz" class="text-slate-900 font-bold block truncate">-</strong></div>
+            <div class="sm:col-span-2"><span class="text-slate-500 font-medium">Registered Email:</span> <strong id="remove-owner-email" class="text-rose-700 font-mono block truncate">-</strong></div>
+          </div>
+        </div>
+
+        <div class="p-3 bg-amber-50 rounded-xl border border-amber-200 text-amber-900 space-y-1.5 text-[11px] leading-relaxed">
+          <strong class="font-extrabold block text-amber-950 flex items-center gap-1">
+            <span>⚠️</span> Consequences of Removal:
+          </strong>
+          <ul class="list-disc pl-4 space-y-1 text-amber-900/90 font-medium">
+            <li>Owner's platform console access will be <strong>immediately revoked</strong>.</li>
+            <li>The business will be <strong>removed from active marketplace listings</strong> and search directories.</li>
+            <li>No new book requests or raddi collection orders will be broadcast to this partner.</li>
+            <li><strong>Preservation Guarantee:</strong> Historical orders, completed transactions, receipts, and user conversation logs will be safely preserved in the database for auditing and compliance.</li>
+          </ul>
+        </div>
+
+        <div class="space-y-1">
+          <label for="remove-owner-reason" class="block font-bold text-slate-700 text-xs">
+            Reason for Removal <span class="text-slate-400 font-normal">(Recorded in Security Audit Log)</span>:
+          </label>
+          <textarea 
+            id="remove-owner-reason" 
+            rows="3" 
+            placeholder="e.g. Terms violation, business ceased operations, student complaints, requested deactivation..." 
+            class="w-full text-xs p-2.5 rounded-lg border border-slate-300 focus:ring-2 focus:ring-rose-500 focus:border-rose-500 outline-none resize-none"
+          ></textarea>
+        </div>
+
+        <input type="hidden" id="remove-owner-type" value="">
+        <input type="hidden" id="remove-owner-id" value="">
+      </div>
+
+      <div class="pt-3 border-t border-slate-200 flex items-center justify-between gap-2 flex-shrink-0">
+        <button 
+          type="button" 
+          onclick="closeModal('modal-remove-owner')" 
+          class="bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold px-4 py-2 rounded-lg text-xs border transition"
+        >
+          Cancel
+        </button>
+        <button 
+          type="button" 
+          id="btn-confirm-remove-owner" 
+          onclick="executeRemoveOwner()" 
+          class="bg-rose-700 hover:bg-rose-800 text-white font-extrabold px-5 py-2 rounded-lg text-xs shadow-md transition flex items-center gap-1.5"
+        >
+          <span>Confirm & Remove Owner</span>
+          <span>→</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================================================================== -->
+  <!-- MODAL: ADMIN SUSPEND OWNER CONFIRMATION DIALOG (Requirement 3)       -->
+  <!-- ==================================================================== -->
+  <div id="modal-suspend-owner" class="fixed inset-0 z-50 modal-backdrop hidden overflow-y-auto p-4 flex items-center justify-center">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-lg w-full p-6 text-slate-900 border border-amber-300 max-h-[90vh] flex flex-col">
+      <div class="flex items-center justify-between pb-3 border-b border-amber-100 flex-shrink-0">
+        <div class="flex items-center gap-2.5">
+          <div class="w-10 h-10 rounded-full bg-amber-100 text-amber-800 flex items-center justify-center text-xl font-bold">
+            ⏸️
+          </div>
+          <div>
+            <h3 class="text-base font-extrabold text-amber-950">Suspend Partner Account</h3>
+            <span class="text-[11px] text-amber-700 font-semibold">Temporary Hold & Access Block</span>
+          </div>
+        </div>
+        <button onclick="closeModal('modal-suspend-owner')" class="text-slate-400 hover:text-slate-700 text-2xl font-bold">&times;</button>
+      </div>
+
+      <div class="overflow-y-auto py-4 flex-1 space-y-3.5 text-xs">
+        <div class="p-3.5 bg-amber-50/80 rounded-xl border border-amber-200 space-y-1.5">
+          <div class="text-[11px] font-bold text-amber-900 uppercase tracking-wide">Target Partner Account:</div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+            <div><span class="text-slate-500 font-medium">Owner Name:</span> <strong id="suspend-owner-name" class="text-slate-900 font-bold block truncate">-</strong></div>
+            <div><span class="text-slate-500 font-medium">Business:</span> <strong id="suspend-owner-biz" class="text-slate-900 font-bold block truncate">-</strong></div>
+            <div class="sm:col-span-2"><span class="text-slate-500 font-medium">Email:</span> <strong id="suspend-owner-email" class="text-slate-800 font-mono block truncate">-</strong></div>
+          </div>
+        </div>
+
+        <div class="p-3 bg-slate-50 rounded-xl border border-slate-200 text-slate-700 space-y-1 text-[11px] leading-relaxed">
+          <p><strong>Note:</strong> Suspended owners cannot log in or access the stall/scrap console. No new requests will be assigned to them. You can reactivate this account at any time.</p>
+        </div>
+
+        <div class="space-y-1">
+          <label for="suspend-owner-reason" class="block font-bold text-slate-700 text-xs">
+            Reason for Suspension:
+          </label>
+          <textarea 
+            id="suspend-owner-reason" 
+            rows="3" 
+            placeholder="e.g. Under review for student complaint, trade licence verification pending, temporary voluntary closure..." 
+            class="w-full text-xs p-2.5 rounded-lg border border-slate-300 focus:ring-2 focus:ring-amber-500 focus:border-amber-500 outline-none resize-none"
+          ></textarea>
+        </div>
+
+        <input type="hidden" id="suspend-owner-type" value="">
+        <input type="hidden" id="suspend-owner-id" value="">
+      </div>
+
+      <div class="pt-3 border-t border-slate-200 flex items-center justify-between gap-2 flex-shrink-0">
+        <button 
+          type="button" 
+          onclick="closeModal('modal-suspend-owner')" 
+          class="bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold px-4 py-2 rounded-lg text-xs border transition"
+        >
+          Cancel
+        </button>
+        <button 
+          type="button" 
+          id="btn-confirm-suspend-owner" 
+          onclick="executeSuspendOwner()" 
+          class="bg-amber-600 hover:bg-amber-700 text-white font-extrabold px-5 py-2 rounded-lg text-xs shadow-md transition flex items-center gap-1.5"
+        >
+          <span>Suspend Account</span>
+          <span>→</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================================================================== -->
+  <!-- MODAL: ADMIN VIEW OWNER FULL DETAILS (Requirement 2)                -->
+  <!-- ==================================================================== -->
+  <div id="modal-owner-details" class="fixed inset-0 z-50 modal-backdrop hidden overflow-y-auto p-4 flex items-center justify-center">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-lg w-full p-6 text-slate-900 border border-slate-200 max-h-[90vh] flex flex-col">
+      <div class="flex items-center justify-between pb-3 border-b border-slate-200 flex-shrink-0">
+        <div class="flex items-center gap-2.5">
+          <span class="text-2xl" id="owner-details-icon">🏢</span>
+          <div>
+            <h3 class="text-base font-extrabold text-slate-900" id="owner-details-title">Owner Details</h3>
+            <span class="text-[11px] text-slate-500" id="owner-details-subtitle">Full profile & account verification dossier</span>
+          </div>
+        </div>
+        <button onclick="closeModal('modal-owner-details')" class="text-slate-400 hover:text-slate-700 text-2xl font-bold">&times;</button>
+      </div>
+
+      <div class="overflow-y-auto py-4 flex-1 space-y-3.5 text-xs" id="owner-details-content">
+        <!-- Dynamically injected -->
+      </div>
+
+      <div class="pt-3 border-t border-slate-200 flex items-center justify-between flex-shrink-0" id="owner-details-footer">
+        <div class="flex items-center gap-2" id="owner-details-actions">
+          <!-- Dynamic action buttons -->
+        </div>
+        <button onclick="closeModal('modal-owner-details')" class="bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold px-3 py-1.5 rounded-lg text-xs border">
+          Close
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- MODAL: PLATFORM POLICIES (Privacy, DPDP, Shipping, Cancellation)     -->
   <!-- ==================================================================== -->
   <div id="modal-policy" class="fixed inset-0 z-50 modal-backdrop hidden overflow-y-auto p-4 flex items-center justify-center">
@@ -3429,6 +3606,6 @@
   </div>
 
 <script src="supabase-config.js?v=1794165948831"></script>
-  <script src="app.js?v=20261127_whatsapp_notif_v1"></script>
+  <script src="app.js?v=20261129_owner_mgmt_v1"></script>
 </body>
 </html>
