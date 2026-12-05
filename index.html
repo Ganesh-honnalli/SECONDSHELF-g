@@ -59,8 +59,20 @@
       display: inline-block;
     }
     .modal-backdrop {
-      background-color: rgba(15, 23, 42, 0.65);
-      backdrop-filter: blur(2px);
+      background-color: rgba(10, 31, 22, 0.72);
+      backdrop-filter: blur(4px);
+    }
+    .auth-focus:focus {
+      outline: none;
+      border-color: #1b4332;
+      box-shadow: 0 0 0 3px rgba(45, 106, 79, 0.16);
+    }
+    @keyframes authModalEnter {
+      from { opacity: 0; transform: translateY(10px) scale(0.985); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .auth-modal-card {
+      animation: authModalEnter 0.24s cubic-bezier(0.16, 1, 0.3, 1) forwards;
     }
   </style>
   
@@ -1806,509 +1818,1080 @@
   
   <!-- ==================================================================== -->
   <!-- 1. MODAL: NORMAL USER LOGIN & REGISTRATION                           -->
-  <!-- Completely separate & isolated. Shows ONLY User Login & Registration -->
+  <!-- Modern Split-Pane Marketplace Portal (Google OAuth + Email/Password) -->
   <!-- ==================================================================== -->
-  <div id="modal-login-user" class="fixed inset-0 z-50 modal-backdrop hidden overflow-y-auto p-4 flex items-center justify-center">
-    <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 text-slate-900 border border-slate-200 max-h-[94vh] flex flex-col transition-all">
-      <!-- Modal Header -->
-      <div class="flex items-center justify-between pb-3 border-b border-slate-200 flex-shrink-0">
-        <div class="flex items-center gap-2.5">
-          <div class="w-10 h-10 rounded-xl bg-shelf-forest border border-amber-400 flex items-center justify-center text-amber-300 text-lg font-black shadow-sm">
-            👤
-          </div>
-          <div>
-            <h3 class="text-base font-extrabold text-slate-900">Student & User Portal</h3>
-            <p class="text-[11px] text-slate-500 font-medium">Buy & sell old college books and paper scrap</p>
-          </div>
-        </div>
-        <button onclick="closeModal('modal-login-user')" class="text-slate-400 hover:text-slate-700 text-2xl font-bold w-8 h-8 flex items-center justify-center rounded-lg hover:bg-slate-100 transition">&times;</button>
-      </div>
+  <div id="modal-login-user" class="fixed inset-0 z-50 modal-backdrop hidden overflow-y-auto p-3 sm:p-4 flex items-center justify-center">
+    <div class="auth-modal-card bg-white rounded-3xl shadow-2xl max-w-4xl w-full overflow-hidden text-slate-900 border border-emerald-200 max-h-[95vh] flex flex-col md:flex-row">
+      
+      <!-- Left Showcase Panel (Dark Green -> Light Green Sustainability Brand & SVG Illustration) -->
+      <div class="bg-gradient-to-br from-shelf-dark via-shelf-forest to-shelf-emerald text-white p-5 sm:p-7 md:w-[40%] flex flex-col justify-between gap-4 flex-shrink-0 relative overflow-hidden">
+        <div class="absolute -top-12 -right-12 w-40 h-40 rounded-full bg-emerald-400/10 blur-xl pointer-events-none"></div>
+        <div class="absolute -bottom-16 -left-10 w-44 h-44 rounded-full bg-emerald-300/10 blur-xl pointer-events-none"></div>
 
-      <!-- Auth Tabs: Sign In vs Register -->
-      <div class="grid grid-cols-2 p-1 bg-slate-100 rounded-xl mt-3 flex-shrink-0 font-bold text-xs text-center border border-slate-200">
-        <button type="button" id="tab-user-signin" onclick="switchUserAuthTab('signin')" class="py-2 rounded-lg bg-white text-slate-900 shadow-sm transition">
-          User Sign In
-        </button>
-        <button type="button" id="tab-user-signup" onclick="switchUserAuthTab('signup')" class="py-2 rounded-lg text-slate-600 hover:text-slate-900 transition">
-          Create Account
-        </button>
-      </div>
-
-      <div class="overflow-y-auto py-3 flex-1 pr-1 space-y-3">
-        <!-- Error & Success Alert Boxes -->
-        <div id="user-auth-error-box" class="hidden bg-rose-50 border border-rose-300 text-rose-800 text-xs p-3 rounded-xl flex items-start gap-2">
-          <span class="text-base flex-shrink-0">⚠️</span>
-          <span id="user-auth-error-msg" class="leading-relaxed">Invalid credentials.</span>
-        </div>
-        <div id="user-auth-success-box" class="hidden bg-emerald-50 border border-emerald-300 text-emerald-800 text-xs p-3 rounded-xl flex items-start gap-2">
-          <span class="text-base flex-shrink-0">✅</span>
-          <span id="user-auth-success-msg" class="leading-relaxed">Success!</span>
-        </div>
-
-        <!-- FORM 1: Normal User Sign In -->
-        <div id="view-user-signin" class="space-y-3">
-          <form id="form-user-login" onsubmit="handleNormalUserLogin(event)" class="space-y-3">
+        <!-- SECOND SHELF Logo & Brand -->
+        <div class="relative z-10 flex items-center justify-between md:block">
+          <div class="flex items-center gap-2.5">
+            <div class="w-10 h-10 rounded-xl bg-white/10 border border-emerald-400/50 backdrop-blur flex items-center justify-center shadow-inner">
+              <svg class="w-6 h-6 text-emerald-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1-2.5-2.5Z"/>
+                <path d="M6 2v20"/>
+                <path d="M10.5 7.5c2.2 0 4 1.6 4 3.8-2.2 0-4-1.6-4-3.8Z" fill="#6ee7b7"/>
+              </svg>
+            </div>
             <div>
-              <label class="block text-xs font-bold text-slate-700 mb-1">Email Address *</label>
-              <div class="relative">
-                <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400 text-sm pointer-events-none">✉️</span>
-                <input 
-                  type="email" 
-                  required 
-                  id="user-login-email" 
-                  placeholder="your.email@example.com" 
-                  class="w-full text-xs pl-9 pr-3 py-2.5 rounded-lg border border-slate-300 amazon-focus font-medium text-slate-900" 
-                />
-              </div>
+              <span class="text-lg font-black tracking-wider text-white">SECOND <span class="text-emerald-300">SHELF</span></span>
+              <span class="block text-[10px] text-emerald-200/90 font-semibold tracking-wide">Student &amp; Community Portal</span>
             </div>
-
-            <div>
-              <div class="flex items-center justify-between mb-1">
-                <label class="text-xs font-bold text-slate-700">Password *</label>
-                <button type="button" onclick="openForgotPasswordModal('user')" class="text-[11px] text-emerald-700 hover:text-emerald-900 hover:underline font-semibold">
-                  Forgot Password?
-                </button>
-              </div>
-              <div class="relative">
-                <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400 text-sm pointer-events-none">🔒</span>
-                <input 
-                  type="password" 
-                  required 
-                  id="user-login-password" 
-                  placeholder="Enter your password" 
-                  class="w-full text-xs pl-9 pr-10 py-2.5 rounded-lg border border-slate-300 amazon-focus font-medium text-slate-900" 
-                />
-                <button 
-                  type="button" 
-                  onclick="togglePasswordVisibility('user-login-password', this)" 
-                  class="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-700 text-xs"
-                  title="Show/Hide Password"
-                >👁️</button>
-              </div>
-            </div>
-
-            <div class="flex items-center justify-between pt-1">
-              <label class="flex items-center gap-2 cursor-pointer text-xs text-slate-600">
-                <input type="checkbox" id="user-login-remember" checked class="rounded text-emerald-700 cursor-pointer" />
-                <span>Remember me</span>
-              </label>
-              <span class="text-[11px] text-slate-400">Normal User Access</span>
-            </div>
-
-            <button 
-              type="submit" 
-              id="btn-user-login" 
-              class="w-full bg-shelf-gold hover:bg-shelf-goldhover text-slate-950 font-black py-2.5 rounded-lg text-xs shadow-md transition flex items-center justify-center gap-2 border border-amber-500"
-            >
-              <span id="user-login-spinner" class="hidden animate-spin">🔄</span>
-              <span id="user-login-btn-text">Sign In to User Account</span>
-              <span>→</span>
-            </button>
-          </form>
-
-          <!-- OR Divider -->
-          <div class="relative flex py-1 items-center">
-            <div class="flex-grow border-t border-slate-200"></div>
-            <span class="flex-shrink mx-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider">OR</span>
-            <div class="flex-grow border-t border-slate-200"></div>
           </div>
+          <button onclick="closeModal('modal-login-user')" class="md:hidden text-emerald-100 hover:text-white text-2xl font-bold w-8 h-8 flex items-center justify-center rounded-lg hover:bg-white/10 transition">&times;</button>
+        </div>
 
-          <!-- Professional Google Sign-In Button (Normal User Login Only) -->
-          <button 
-            type="button" 
-            id="btn-google-login" 
-            onclick="handleGoogleSignIn()" 
-            class="w-full bg-white hover:bg-slate-50 active:bg-slate-100 text-slate-700 hover:text-slate-900 font-bold py-2.5 px-4 rounded-lg text-xs border border-slate-300 shadow-sm hover:shadow transition flex items-center justify-center gap-3 group"
-            title="Sign in with your verified Google Account"
-          >
-            <svg id="google-login-icon" class="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24">
-              <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
-              <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
-              <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"/>
-              <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"/>
+        <!-- Custom Sustainability & Book-Recycling SVG Illustration (Desktop/Tablet) -->
+        <div class="hidden md:flex flex-col items-center justify-center py-2 relative z-10">
+          <div class="w-full max-w-[240px] bg-white/10 border border-emerald-400/30 rounded-2xl p-4 backdrop-blur-sm shadow-lg">
+            <svg viewBox="0 0 240 160" class="w-full h-auto" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <!-- Soft mint glow halo -->
+              <circle cx="120" cy="78" r="62" fill="#d8f3dc" fill-opacity="0.16"/>
+              <!-- Circular recycling arcs -->
+              <path d="M62 66C68 38 94 22 122 24C144 25 162 38 171 56" stroke="#6ee7b7" stroke-width="4" stroke-linecap="round" stroke-dasharray="6 4"/>
+              <path d="M174 50L172 60L162 56" stroke="#6ee7b7" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M178 92C171 120 145 137 117 135C95 133 77 121 68 103" stroke="#a7f3d0" stroke-width="4" stroke-linecap="round"/>
+              <path d="M65 109L67 99L77 103" stroke="#a7f3d0" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+              <!-- Stacked textbooks -->
+              <rect x="74" y="96" width="92" height="16" rx="4" fill="#ffffff" stroke="#065f46" stroke-width="2"/>
+              <rect x="82" y="99" width="22" height="10" rx="2" fill="#d1fae5"/>
+              <rect x="80" y="79" width="82" height="17" rx="4" fill="#d8f3dc" stroke="#065f46" stroke-width="2"/>
+              <rect x="87" y="82" width="18" height="11" rx="2" fill="#10b981"/>
+              <rect x="86" y="63" width="68" height="16" rx="4" fill="#fef3c7" stroke="#065f46" stroke-width="2"/>
+              <!-- Growing sustainability leaves -->
+              <path d="M120 63V42" stroke="#6ee7b7" stroke-width="3" stroke-linecap="round"/>
+              <path d="M120 50C120 40 132 34 140 38C138 48 128 53 120 50Z" fill="#34d399"/>
+              <path d="M120 54C120 44 108 38 100 42C102 52 112 57 120 54Z" fill="#a7f3d0"/>
+              <!-- Eco rupee badge -->
+              <circle cx="176" cy="40" r="14" fill="#10b981" stroke="#ffffff" stroke-width="2"/>
+              <text x="176" y="45" text-anchor="middle" fill="#ffffff" font-size="13" font-weight="bold">₹</text>
             </svg>
-            <span id="google-login-spinner" class="hidden animate-spin text-sm">🔄</span>
-            <span id="google-login-btn-text" class="tracking-normal">Continue with Google</span>
-          </button>
-
-          <div class="text-center pt-2 border-t border-slate-200 text-xs text-slate-600">
-            Need a student/seller account? 
-            <button onclick="switchUserAuthTab('signup')" class="text-emerald-700 font-bold hover:underline">
-              Create New Account
-            </button>
           </div>
-          <div class="text-center pt-1 text-[11px] text-slate-500">
-            Haven't received your activation link? 
-            <button type="button" onclick="openResendVerificationModal('user')" class="text-emerald-700 font-bold hover:underline">
-              Resend verification email
-            </button>
+          <div class="mt-4 text-center space-y-1.5">
+            <h4 class="text-sm font-extrabold text-white">Give Old Books a Second Life</h4>
+            <p class="text-[11px] text-emerald-100/90 leading-relaxed">
+              Sign in with Google or email to submit used textbooks, compare local stall offers, and recycle bulk paper.
+            </p>
           </div>
         </div>
 
-        <!-- FORM 2: Normal User Registration -->
-        <div id="view-user-signup" class="space-y-3 hidden">
-          <form id="form-user-signup" onsubmit="handleNormalUserSignUp(event)" class="space-y-3">
-            <div>
-              <label class="block text-xs font-bold text-slate-700 mb-1">Full Name *</label>
-              <input 
-                type="text" 
-                required 
-                id="user-reg-name" 
-                placeholder="e.g. Rahul Sharma" 
-                class="w-full text-xs p-2.5 rounded-lg border border-slate-300 amazon-focus font-medium" 
-              />
-            </div>
-
-            <div>
-              <label class="block text-xs font-bold text-slate-700 mb-1">Email Address *</label>
-              <input 
-                type="email" 
-                required 
-                id="user-reg-email" 
-                placeholder="e.g. rahul@college.edu" 
-                class="w-full text-xs p-2.5 rounded-lg border border-slate-300 amazon-focus font-medium" 
-              />
-            </div>
-
-            <div>
-              <label class="block text-xs font-bold text-slate-700 mb-1">Mobile Phone Number *</label>
-              <input 
-                type="tel" 
-                required 
-                id="user-reg-phone" 
-                placeholder="e.g. 9845012345" 
-                class="w-full text-xs p-2.5 rounded-lg border border-slate-300 amazon-focus font-medium font-mono" 
-              />
-            </div>
-
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label class="block text-xs font-bold text-slate-700 mb-1">Password *</label>
-                <div class="relative">
-                  <input 
-                    type="password" 
-                    required 
-                    minlength="8" 
-                    id="user-reg-password" 
-                    placeholder="Min 8 characters" 
-                    class="w-full text-xs p-2.5 pr-8 rounded-lg border border-slate-300 amazon-focus font-medium" 
-                  />
-                  <button type="button" onclick="togglePasswordVisibility('user-reg-password', this)" class="absolute inset-y-0 right-0 pr-2.5 flex items-center text-slate-400 text-xs">👁️</button>
-                </div>
-              </div>
-              <div>
-                <label class="block text-xs font-bold text-slate-700 mb-1">Confirm Password *</label>
-                <div class="relative">
-                  <input 
-                    type="password" 
-                    required 
-                    minlength="8" 
-                    id="user-reg-confirm" 
-                    placeholder="Re-enter password" 
-                    class="w-full text-xs p-2.5 pr-8 rounded-lg border border-slate-300 amazon-focus font-medium" 
-                  />
-                  <button type="button" onclick="togglePasswordVisibility('user-reg-confirm', this)" class="absolute inset-y-0 right-0 pr-2.5 flex items-center text-slate-400 text-xs">👁️</button>
-                </div>
-              </div>
-            </div>
-
-            <label class="flex items-start gap-2 text-xs text-slate-600 bg-slate-50 p-2.5 rounded-lg border border-slate-200 cursor-pointer">
-              <input type="checkbox" required id="user-reg-age" checked class="mt-0.5 rounded text-emerald-700" />
-              <span>I confirm that I am 18 years of age or older, or authorized by my college to buy/sell study materials.</span>
-            </label>
-
-            <button 
-              type="submit" 
-              id="btn-user-reg" 
-              class="w-full bg-shelf-forest hover:bg-shelf-emerald text-white font-black py-2.5 rounded-lg text-xs shadow-md transition flex items-center justify-center gap-2"
-            >
-              <span id="user-reg-spinner" class="hidden animate-spin">🔄</span>
-              <span id="user-reg-btn-text">Create Normal User Account</span>
-              <span>→</span>
-            </button>
-          </form>
-
-          <div class="text-center pt-2 border-t border-slate-200 text-xs text-slate-600">
-            Already have an account? 
-            <button onclick="switchUserAuthTab('signin')" class="text-emerald-700 font-bold hover:underline">
-              Sign In
-            </button>
+        <!-- Eco Feature Pills -->
+        <div class="hidden md:space-y-2 md:block relative z-10 text-[11px] text-emerald-100">
+          <div class="flex items-center gap-2 bg-white/10 px-3 py-2 rounded-xl border border-emerald-400/20">
+            <span class="text-emerald-300 font-bold">✓</span>
+            <span>One-click Google sign-up &amp; instant login</span>
+          </div>
+          <div class="flex items-center gap-2 bg-white/10 px-3 py-2 rounded-xl border border-emerald-400/20">
+            <span class="text-emerald-300 font-bold">✓</span>
+            <span>Transparent condition valuation &amp; safe payouts</span>
           </div>
         </div>
       </div>
 
-      <div class="pt-3 border-t border-slate-200 flex items-center justify-between text-[11px] text-slate-500 flex-shrink-0">
-        <span>🔒 SECOND SHELF Normal User Security</span>
-        <button onclick="closeModal('modal-login-user')" class="text-slate-600 hover:text-slate-900 font-bold">Close Window</button>
+      <!-- Right White Interactive Form Panel -->
+      <div class="flex-1 p-5 sm:p-6 flex flex-col max-h-[82vh] md:max-h-[95vh] bg-white">
+        <!-- Top Header & Role Switcher Pills -->
+        <div class="flex items-center justify-between gap-2 pb-3 border-b border-emerald-100 flex-shrink-0">
+          <div>
+            <span class="inline-flex items-center gap-1 bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full">
+              👤 Normal User Portal
+            </span>
+            <h3 class="text-base sm:text-lg font-extrabold text-slate-900 mt-1">Student &amp; Seller Account</h3>
+          </div>
+          <button onclick="closeModal('modal-login-user')" class="hidden md:flex text-slate-400 hover:text-slate-700 text-2xl font-bold w-8 h-8 items-center justify-center rounded-lg hover:bg-emerald-50 transition">&times;</button>
+        </div>
+
+        <!-- Portal Switcher Navigation -->
+        <div class="flex items-center gap-1.5 pt-2.5 pb-1 overflow-x-auto flex-shrink-0 text-[11px] font-bold" style="scrollbar-width: none;">
+          <span class="text-slate-400 whitespace-nowrap mr-0.5">Portal:</span>
+          <button type="button" onclick="openLoginPortal('seller')" class="px-2.5 py-1 rounded-full bg-shelf-forest text-white whitespace-nowrap shadow-sm">👤 User</button>
+          <button type="button" onclick="openLoginPortal('book_stall')" class="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-200 whitespace-nowrap transition">🏬 Book Stall</button>
+          <button type="button" onclick="openLoginPortal('raddi_owner')" class="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-200 whitespace-nowrap transition">♻️ Scrap Owner</button>
+          <button type="button" onclick="openLoginPortal('admin')" class="px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 hover:bg-rose-50 hover:text-rose-700 border border-slate-200 whitespace-nowrap transition">🛡️ Admin</button>
+        </div>
+
+        <!-- Auth Tabs: Sign In vs Register -->
+        <div class="grid grid-cols-2 p-1 bg-emerald-50/90 rounded-xl mt-2 flex-shrink-0 font-bold text-xs text-center border border-emerald-200/80">
+          <button type="button" id="tab-user-signin" onclick="switchUserAuthTab('signin')" class="py-2 rounded-lg bg-white text-shelf-forest shadow-sm transition">
+            Sign In
+          </button>
+          <button type="button" id="tab-user-signup" onclick="switchUserAuthTab('signup')" class="py-2 rounded-lg text-slate-600 hover:text-shelf-forest transition">
+            Create Account
+          </button>
+        </div>
+
+        <div class="overflow-y-auto py-3.5 flex-1 pr-1 space-y-3">
+          <!-- Error & Success Alert Boxes -->
+          <div id="user-auth-error-box" class="hidden bg-rose-50 border border-rose-300 text-rose-800 text-xs p-3 rounded-xl flex items-start gap-2">
+            <span class="text-base flex-shrink-0">⚠️</span>
+            <span id="user-auth-error-msg" class="leading-relaxed">Invalid credentials.</span>
+          </div>
+          <div id="user-auth-success-box" class="hidden bg-emerald-50 border border-emerald-300 text-emerald-800 text-xs p-3 rounded-xl flex items-start gap-2">
+            <span class="text-base flex-shrink-0">✅</span>
+            <span id="user-auth-success-msg" class="leading-relaxed">Success!</span>
+          </div>
+
+          <!-- FORM 1: Normal User Sign In -->
+          <div id="view-user-signin" class="space-y-3">
+            <form id="form-user-login" onsubmit="handleNormalUserLogin(event)" class="space-y-3">
+              <div>
+                <label for="user-login-email" class="block text-xs font-bold text-slate-700 mb-1">Email Address *</label>
+                <div class="relative">
+                  <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400 text-sm pointer-events-none">✉️</span>
+                  <input 
+                    type="email" 
+                    required 
+                    autocomplete="email"
+                    id="user-login-email" 
+                    placeholder="your.email@example.com" 
+                    class="w-full text-xs pl-9 pr-3 py-2.5 rounded-xl border border-slate-300 auth-focus font-medium text-slate-900 bg-white transition" 
+                  />
+                </div>
+              </div>
+
+              <div>
+                <div class="flex items-center justify-between mb-1">
+                  <label for="user-login-password" class="text-xs font-bold text-slate-700">Password *</label>
+                  <button type="button" onclick="openForgotPasswordModal('user')" class="text-[11px] text-emerald-700 hover:text-emerald-900 hover:underline font-semibold">
+                    Forgot Password?
+                  </button>
+                </div>
+                <div class="relative">
+                  <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400 text-sm pointer-events-none">🔒</span>
+                  <input 
+                    type="password" 
+                    required 
+                    autocomplete="current-password"
+                    id="user-login-password" 
+                    placeholder="Enter your password" 
+                    class="w-full text-xs pl-9 pr-10 py-2.5 rounded-xl border border-slate-300 auth-focus font-medium text-slate-900 bg-white transition" 
+                  />
+                  <button 
+                    type="button" 
+                    onclick="togglePasswordVisibility('user-login-password', this)" 
+                    class="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-emerald-800 text-xs"
+                    title="Show/Hide Password"
+                  >👁️</button>
+                </div>
+              </div>
+
+              <div class="flex items-center justify-between pt-0.5">
+                <label class="flex items-center gap-2 cursor-pointer text-xs text-slate-600">
+                  <input type="checkbox" id="user-login-remember" checked class="rounded text-emerald-700 cursor-pointer" />
+                  <span>Remember me</span>
+                </label>
+                <span class="text-[11px] text-emerald-700 font-semibold">Normal User Account</span>
+              </div>
+
+              <button 
+                type="submit" 
+                id="btn-user-login" 
+                class="w-full bg-shelf-forest hover:bg-shelf-emerald text-white font-bold py-2.5 rounded-xl text-xs shadow-md hover:shadow-lg transition flex items-center justify-center gap-2"
+              >
+                <span id="user-login-spinner" class="hidden animate-spin">🔄</span>
+                <span id="user-login-btn-text">Sign In to User Account</span>
+                <span>→</span>
+              </button>
+            </form>
+
+            <!-- OR Divider -->
+            <div class="relative flex py-1 items-center">
+              <div class="flex-grow border-t border-slate-200"></div>
+              <span class="flex-shrink mx-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider">OR</span>
+              <div class="flex-grow border-t border-slate-200"></div>
+            </div>
+
+            <!-- Official Google Sign-In Button (Supports New User Auto-Registration & Existing Sign-In) -->
+            <button 
+              type="button" 
+              id="btn-google-login" 
+              onclick="handleGoogleSignIn()" 
+              class="w-full bg-white hover:bg-emerald-50/70 active:bg-emerald-50 text-slate-800 font-bold py-2.5 px-4 rounded-xl text-xs border border-slate-300 hover:border-emerald-400 shadow-sm hover:shadow transition flex items-center justify-center gap-3 group"
+              title="Sign in or automatically create a Normal User account with Google"
+            >
+              <svg id="google-login-icon" class="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24">
+                <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
+                <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
+                <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"/>
+                <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"/>
+              </svg>
+              <span id="google-login-spinner" class="hidden animate-spin text-sm">🔄</span>
+              <span id="google-login-btn-text" class="tracking-normal">Continue with Google</span>
+            </button>
+            <p class="text-[10px] text-center text-slate-400">New to SECOND SHELF? Google Sign-In creates your user account automatically.</p>
+
+            <div class="text-center pt-2 border-t border-slate-100 text-xs text-slate-600">
+              Prefer email &amp; password? 
+              <button type="button" onclick="switchUserAuthTab('signup')" class="text-emerald-700 font-bold hover:underline">
+                Create New Account
+              </button>
+            </div>
+            <div class="text-center text-[11px] text-slate-500">
+              Haven't received your activation link? 
+              <button type="button" onclick="openResendVerificationModal('user')" class="text-emerald-700 font-bold hover:underline">
+                Resend verification email
+              </button>
+            </div>
+          </div>
+
+          <!-- FORM 2: Normal User Registration -->
+          <div id="view-user-signup" class="space-y-3 hidden">
+            <!-- Quick Google Sign-Up Option -->
+            <button 
+              type="button" 
+              onclick="handleGoogleSignIn()" 
+              class="w-full bg-white hover:bg-emerald-50/70 text-slate-800 font-bold py-2.5 px-4 rounded-xl text-xs border border-slate-300 hover:border-emerald-400 shadow-sm transition flex items-center justify-center gap-3"
+            >
+              <svg class="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24">
+                <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
+                <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
+                <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"/>
+                <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"/>
+              </svg>
+              <span>Continue with Google</span>
+            </button>
+
+            <div class="relative flex py-0.5 items-center">
+              <div class="flex-grow border-t border-slate-200"></div>
+              <span class="flex-shrink mx-3 text-[10px] font-bold text-slate-400 uppercase tracking-wider">OR REGISTER WITH EMAIL</span>
+              <div class="flex-grow border-t border-slate-200"></div>
+            </div>
+
+            <form id="form-user-signup" onsubmit="handleNormalUserSignUp(event)" class="space-y-3">
+              <div>
+                <label for="user-reg-name" class="block text-xs font-bold text-slate-700 mb-1">Full Name *</label>
+                <input 
+                  type="text" 
+                  required 
+                  autocomplete="name"
+                  id="user-reg-name" 
+                  placeholder="e.g. Rahul Sharma" 
+                  class="w-full text-xs p-2.5 rounded-xl border border-slate-300 auth-focus font-medium" 
+                />
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label for="user-reg-email" class="block text-xs font-bold text-slate-700 mb-1">Email Address *</label>
+                  <input 
+                    type="email" 
+                    required 
+                    autocomplete="email"
+                    id="user-reg-email" 
+                    placeholder="rahul@college.edu" 
+                    class="w-full text-xs p-2.5 rounded-xl border border-slate-300 auth-focus font-medium" 
+                  />
+                </div>
+
+                <div>
+                  <label for="user-reg-phone" class="block text-xs font-bold text-slate-700 mb-1">Mobile Number *</label>
+                  <input 
+                    type="tel" 
+                    required 
+                    autocomplete="tel"
+                    pattern="[0-9+\-\s]{10,15}"
+                    id="user-reg-phone" 
+                    placeholder="9845012345" 
+                    class="w-full text-xs p-2.5 rounded-xl border border-slate-300 auth-focus font-medium font-mono" 
+                  />
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label for="user-reg-password" class="block text-xs font-bold text-slate-700 mb-1">Password *</label>
+                  <div class="relative">
+                    <input 
+                      type="password" 
+                      required 
+                      minlength="8" 
+                      autocomplete="new-password"
+                      id="user-reg-password" 
+                      oninput="evaluatePasswordStrength(this.value, 'user-reg'); checkPasswordMatch('user-reg-password', 'user-reg-confirm', 'user-reg-match-hint')"
+                      placeholder="Min 8 characters" 
+                      class="w-full text-xs p-2.5 pr-8 rounded-xl border border-slate-300 auth-focus font-medium" 
+                    />
+                    <button type="button" onclick="togglePasswordVisibility('user-reg-password', this)" class="absolute inset-y-0 right-0 pr-2.5 flex items-center text-slate-400 hover:text-emerald-800 text-xs">👁️</button>
+                  </div>
+                </div>
+                <div>
+                  <label for="user-reg-confirm" class="block text-xs font-bold text-slate-700 mb-1">Confirm Password *</label>
+                  <div class="relative">
+                    <input 
+                      type="password" 
+                      required 
+                      minlength="8" 
+                      autocomplete="new-password"
+                      id="user-reg-confirm" 
+                      oninput="checkPasswordMatch('user-reg-password', 'user-reg-confirm', 'user-reg-match-hint')"
+                      placeholder="Re-enter password" 
+                      class="w-full text-xs p-2.5 pr-8 rounded-xl border border-slate-300 auth-focus font-medium" 
+                    />
+                    <button type="button" onclick="togglePasswordVisibility('user-reg-confirm', this)" class="absolute inset-y-0 right-0 pr-2.5 flex items-center text-slate-400 hover:text-emerald-800 text-xs">👁️</button>
+                  </div>
+                  <p id="user-reg-match-hint" class="text-[10px] mt-1 hidden font-semibold"></p>
+                </div>
+              </div>
+
+              <!-- Live Password Strength Indicator -->
+              <div class="bg-emerald-50/60 border border-emerald-100 rounded-xl p-2.5 space-y-1.5">
+                <div class="flex items-center justify-between text-[10px] font-bold">
+                  <span class="text-slate-600">Password Strength:</span>
+                  <span id="user-reg-strength-label" class="text-slate-400">Enter 8+ chars</span>
+                </div>
+                <div class="w-full bg-slate-200 rounded-full h-1.5 overflow-hidden">
+                  <div id="user-reg-strength-bar" class="h-1.5 rounded-full bg-slate-300 transition-all duration-300" style="width: 0%"></div>
+                </div>
+                <p id="user-reg-strength-hint" class="text-[10px] text-slate-500">Use uppercase, numbers, and symbols for better security.</p>
+              </div>
+
+              <label class="flex items-start gap-2 text-xs text-slate-600 bg-emerald-50/50 p-2.5 rounded-xl border border-emerald-200/70 cursor-pointer">
+                <input type="checkbox" required id="user-reg-age" checked class="mt-0.5 rounded text-emerald-700" />
+                <span>I confirm that I am 18 years of age or older, or authorized by my college to buy/sell study materials.</span>
+              </label>
+
+              <button 
+                type="submit" 
+                id="btn-user-reg" 
+                class="w-full bg-shelf-forest hover:bg-shelf-emerald text-white font-bold py-2.5 rounded-xl text-xs shadow-md transition flex items-center justify-center gap-2"
+              >
+                <span id="user-reg-spinner" class="hidden animate-spin">🔄</span>
+                <span id="user-reg-btn-text">Create Normal User Account</span>
+                <span>→</span>
+              </button>
+            </form>
+
+            <div class="text-center pt-2 border-t border-slate-100 text-xs text-slate-600">
+              Already have an account? 
+              <button type="button" onclick="switchUserAuthTab('signin')" class="text-emerald-700 font-bold hover:underline">
+                Sign In
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="pt-2.5 border-t border-emerald-100 flex items-center justify-between text-[11px] text-slate-500 flex-shrink-0">
+          <span>🔒 Verified Supabase Security &amp; RLS</span>
+          <button onclick="closeModal('modal-login-user')" class="text-slate-600 hover:text-shelf-forest font-bold">Close</button>
+        </div>
       </div>
     </div>
   </div>
 
   <!-- ==================================================================== -->
   <!-- 2. MODAL: BOOK STALL OWNER LOGIN & REGISTRATION                     -->
-  <!-- Completely separate & isolated. Shows ONLY Stall Login & Application -->
+  <!-- Isolated Bookstore Partner Portal with Approval Status & Verification -->
   <!-- ==================================================================== -->
-  <div id="modal-login-stall" class="fixed inset-0 z-50 modal-backdrop hidden overflow-y-auto p-4 flex items-center justify-center">
-    <div class="bg-white rounded-2xl shadow-2xl max-w-lg w-full p-6 text-slate-900 border border-slate-200 max-h-[94vh] flex flex-col transition-all">
-      <!-- Modal Header -->
-      <div class="flex items-center justify-between pb-3 border-b border-slate-200 flex-shrink-0">
-        <div class="flex items-center gap-2.5">
-          <div class="w-10 h-10 rounded-xl bg-blue-900 border border-blue-400 flex items-center justify-center text-blue-200 text-lg font-black shadow-sm">
-            🏬
+  <div id="modal-login-stall" class="fixed inset-0 z-50 modal-backdrop hidden overflow-y-auto p-3 sm:p-4 flex items-center justify-center">
+    <div class="auth-modal-card bg-white rounded-3xl shadow-2xl max-w-4xl w-full overflow-hidden text-slate-900 border border-emerald-200 max-h-[95vh] flex flex-col md:flex-row">
+      
+      <!-- Left Showcase Panel -->
+      <div class="bg-gradient-to-br from-shelf-dark via-shelf-forest to-emerald-800 text-white p-5 sm:p-7 md:w-[38%] flex flex-col justify-between gap-4 flex-shrink-0 relative overflow-hidden">
+        <div class="absolute -top-12 -right-12 w-40 h-40 rounded-full bg-emerald-400/10 blur-xl pointer-events-none"></div>
+
+        <div class="relative z-10 flex items-center justify-between md:block">
+          <div class="flex items-center gap-2.5">
+            <div class="w-10 h-10 rounded-xl bg-white/10 border border-emerald-400/50 backdrop-blur flex items-center justify-center shadow-inner">
+              <svg class="w-6 h-6 text-emerald-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1-2.5-2.5Z"/>
+                <path d="M6 2v20"/>
+                <path d="M10.5 7.5c2.2 0 4 1.6 4 3.8-2.2 0-4-1.6-4-3.8Z" fill="#6ee7b7"/>
+              </svg>
+            </div>
+            <div>
+              <span class="text-lg font-black tracking-wider text-white">SECOND <span class="text-emerald-300">SHELF</span></span>
+              <span class="block text-[10px] text-emerald-200/90 font-semibold tracking-wide">Book Stall Partner Console</span>
+            </div>
           </div>
+          <button onclick="closeModal('modal-login-stall')" class="md:hidden text-emerald-100 hover:text-white text-2xl font-bold w-8 h-8 flex items-center justify-center rounded-lg hover:bg-white/10 transition">&times;</button>
+        </div>
+
+        <!-- Book Stall Sustainability SVG Illustration -->
+        <div class="hidden md:flex flex-col items-center justify-center py-2 relative z-10">
+          <div class="w-full max-w-[230px] bg-white/10 border border-emerald-400/30 rounded-2xl p-4 backdrop-blur-sm shadow-lg">
+            <svg viewBox="0 0 240 160" class="w-full h-auto" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <circle cx="120" cy="80" r="60" fill="#d8f3dc" fill-opacity="0.14"/>
+              <!-- Storefront awning & structure -->
+              <rect x="52" y="64" width="136" height="68" rx="6" fill="#ffffff" stroke="#065f46" stroke-width="2.5"/>
+              <path d="M44 64L56 42H184L196 64H44Z" fill="#34d399" stroke="#065f46" stroke-width="2.5" stroke-linejoin="round"/>
+              <path d="M82 42V64M120 42V64M158 42V64" stroke="#065f46" stroke-width="2"/>
+              <!-- Bookstore display window with textbooks -->
+              <rect x="66" y="76" width="66" height="36" rx="4" fill="#ecfdf5" stroke="#10b981" stroke-width="1.8"/>
+              <rect x="74" y="86" width="12" height="22" rx="2" fill="#1b4332"/>
+              <rect x="89" y="83" width="12" height="25" rx="2" fill="#10b981"/>
+              <rect x="104" y="88" width="12" height="20" rx="2" fill="#f59e0b"/>
+              <!-- Door & checkmark seal -->
+              <rect x="142" y="76" width="32" height="56" rx="3" fill="#d8f3dc" stroke="#065f46" stroke-width="2"/>
+              <circle cx="190" cy="36" r="15" fill="#10b981" stroke="#ffffff" stroke-width="2"/>
+              <path d="M184 36L188 40L197 31" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </div>
+          <div class="mt-4 text-center space-y-1.5">
+            <h4 class="text-sm font-extrabold text-white">Verified Bookstore Network</h4>
+            <p class="text-[11px] text-emerald-100/90 leading-relaxed">
+              Receive instant student textbook listings, send purchase offers, and grow local campus sales.
+            </p>
+          </div>
+        </div>
+
+        <div class="hidden md:space-y-2 md:block relative z-10 text-[11px] text-emerald-100">
+          <div class="flex items-center gap-2 bg-white/10 px-3 py-2 rounded-xl border border-emerald-400/20">
+            <span class="text-amber-300 font-bold">⏳</span>
+            <span>Admin-verified onboarding protects buyers &amp; stalls</span>
+          </div>
+          <div class="flex items-center gap-2 bg-white/10 px-3 py-2 rounded-xl border border-emerald-400/20">
+            <span class="text-emerald-300 font-bold">✓</span>
+            <span>Real-time textbook upload alerts in your district</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right White Interactive Panel -->
+      <div class="flex-1 p-5 sm:p-6 flex flex-col max-h-[82vh] md:max-h-[95vh] bg-white">
+        <div class="flex items-center justify-between gap-2 pb-3 border-b border-emerald-100 flex-shrink-0">
           <div>
-            <h3 class="text-base font-extrabold text-slate-900">Book Stall Owner Portal</h3>
-            <p class="text-[11px] text-slate-500 font-medium">Certified bookstore proprietor login & partner registration</p>
+            <span class="inline-flex items-center gap-1 bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full">
+              🏬 Book Stall Partner Portal
+            </span>
+            <h3 class="text-base sm:text-lg font-extrabold text-slate-900 mt-1">Book Stall Owner Access</h3>
           </div>
-        </div>
-        <button onclick="closeModal('modal-login-stall')" class="text-slate-400 hover:text-slate-700 text-2xl font-bold w-8 h-8 flex items-center justify-center rounded-lg hover:bg-slate-100 transition">&times;</button>
-      </div>
-
-      <!-- Auth Tabs: Sign In vs Register Stall -->
-      <div class="grid grid-cols-2 p-1 bg-slate-100 rounded-xl mt-3 flex-shrink-0 font-bold text-xs text-center border border-slate-200">
-        <button type="button" id="tab-stall-signin" onclick="switchStallAuthTab('signin')" class="py-2 rounded-lg bg-white text-slate-900 shadow-sm transition">
-          Stall Owner Sign In
-        </button>
-        <button type="button" id="tab-stall-signup" onclick="switchStallAuthTab('signup')" class="py-2 rounded-lg text-slate-600 hover:text-slate-900 transition">
-          Register Book Stall
-        </button>
-      </div>
-
-      <div class="overflow-y-auto py-3 flex-1 pr-1 space-y-3">
-        <!-- Error & Success Alert Boxes -->
-        <div id="stall-auth-error-box" class="hidden bg-rose-50 border border-rose-300 text-rose-800 text-xs p-3 rounded-xl flex items-start gap-2">
-          <span class="text-base flex-shrink-0">⚠️</span>
-          <span id="stall-auth-error-msg" class="leading-relaxed">Invalid bookstore credentials.</span>
-        </div>
-        <div id="stall-auth-success-box" class="hidden bg-emerald-50 border border-emerald-300 text-emerald-800 text-xs p-3 rounded-xl flex items-start gap-2">
-          <span class="text-base flex-shrink-0">✅</span>
-          <span id="stall-auth-success-msg" class="leading-relaxed">Success!</span>
+          <button onclick="closeModal('modal-login-stall')" class="hidden md:flex text-slate-400 hover:text-slate-700 text-2xl font-bold w-8 h-8 items-center justify-center rounded-lg hover:bg-emerald-50 transition">&times;</button>
         </div>
 
-        <!-- FORM 1: Book Stall Sign In -->
-        <div id="view-stall-signin" class="space-y-3">
-          <form id="form-stall-login" onsubmit="handleBookStallLogin(event)" class="space-y-3">
-            <div>
-              <label class="block text-xs font-bold text-slate-700 mb-1">Bookstore Registered Email *</label>
-              <div class="relative">
-                <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400 text-sm pointer-events-none">🏬</span>
-                <input 
-                  type="email" 
-                  required 
-                  id="stall-login-email" 
-                  placeholder="bookstore.owner@example.com" 
-                  class="w-full text-xs pl-9 pr-3 py-2.5 rounded-lg border border-slate-300 amazon-focus font-medium text-slate-900" 
-                />
-              </div>
+        <!-- Portal Switcher Navigation -->
+        <div class="flex items-center gap-1.5 pt-2.5 pb-1 overflow-x-auto flex-shrink-0 text-[11px] font-bold" style="scrollbar-width: none;">
+          <span class="text-slate-400 whitespace-nowrap mr-0.5">Portal:</span>
+          <button type="button" onclick="openLoginPortal('seller')" class="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-200 whitespace-nowrap transition">👤 User</button>
+          <button type="button" onclick="openLoginPortal('book_stall')" class="px-2.5 py-1 rounded-full bg-shelf-forest text-white whitespace-nowrap shadow-sm">🏬 Book Stall</button>
+          <button type="button" onclick="openLoginPortal('raddi_owner')" class="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-200 whitespace-nowrap transition">♻️ Scrap Owner</button>
+          <button type="button" onclick="openLoginPortal('admin')" class="px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 hover:bg-rose-50 hover:text-rose-700 border border-slate-200 whitespace-nowrap transition">🛡️ Admin</button>
+        </div>
+
+        <!-- Auth Tabs: Sign In vs Register Stall -->
+        <div class="grid grid-cols-2 p-1 bg-emerald-50/90 rounded-xl mt-2 flex-shrink-0 font-bold text-xs text-center border border-emerald-200/80">
+          <button type="button" id="tab-stall-signin" onclick="switchStallAuthTab('signin')" class="py-2 rounded-lg bg-white text-shelf-forest shadow-sm transition">
+            Stall Owner Sign In
+          </button>
+          <button type="button" id="tab-stall-signup" onclick="switchStallAuthTab('signup')" class="py-2 rounded-lg text-slate-600 hover:text-shelf-forest transition">
+            Register Book Stall
+          </button>
+        </div>
+
+        <div class="overflow-y-auto py-3.5 flex-1 pr-1 space-y-3">
+          <!-- Owner Approval Status Display Card -->
+          <div id="stall-approval-status-card" class="hidden rounded-xl p-3.5 border text-xs space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-extrabold text-slate-900" id="stall-status-card-title">Book Stall Status</span>
+              <span id="stall-status-card-badge" class="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wide">PENDING</span>
             </div>
-
-            <div>
-              <div class="flex items-center justify-between mb-1">
-                <label class="text-xs font-bold text-slate-700">Password *</label>
-                <button type="button" onclick="openForgotPasswordModal('stall')" class="text-[11px] text-blue-700 hover:text-blue-900 hover:underline font-semibold">
-                  Forgot Password?
-                </button>
-              </div>
-              <div class="relative">
-                <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400 text-sm pointer-events-none">🔒</span>
-                <input 
-                  type="password" 
-                  required 
-                  id="stall-login-password" 
-                  placeholder="Enter bookstore account password" 
-                  class="w-full text-xs pl-9 pr-10 py-2.5 rounded-lg border border-slate-300 amazon-focus font-medium text-slate-900" 
-                />
-                <button 
-                  type="button" 
-                  onclick="togglePasswordVisibility('stall-login-password', this)" 
-                  class="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-700 text-xs"
-                  title="Show/Hide Password"
-                >👁️</button>
-              </div>
-            </div>
-
-            <div class="flex items-center justify-between pt-1">
-              <label class="flex items-center gap-2 cursor-pointer text-xs text-slate-600">
-                <input type="checkbox" id="stall-login-remember" checked class="rounded text-blue-700 cursor-pointer" />
-                <span>Remember me</span>
-              </label>
-              <span class="text-[11px] text-slate-400">Book Stall Owner Clearance</span>
-            </div>
-
-            <button 
-              type="submit" 
-              id="btn-stall-login" 
-              class="w-full bg-blue-700 hover:bg-blue-800 text-white font-black py-2.5 rounded-lg text-xs shadow-md transition flex items-center justify-center gap-2"
-            >
-              <span id="stall-login-spinner" class="hidden animate-spin">🔄</span>
-              <span id="stall-login-btn-text">Sign In to Book Stall Dashboard</span>
-              <span>→</span>
-            </button>
-          </form>
-
-          <div class="text-center pt-2 border-t border-slate-200 text-xs text-slate-600">
-            Own a bookstore and not yet registered? 
-            <button onclick="switchStallAuthTab('signup')" class="text-blue-700 font-bold hover:underline">
-              Register as Book Stall Owner
-            </button>
+            <p id="stall-status-card-desc" class="text-xs leading-relaxed"></p>
           </div>
-          <div class="text-center pt-1 text-[11px] text-slate-500">
-            Haven't received your activation link? 
-            <button type="button" onclick="openResendVerificationModal('stall')" class="text-blue-700 font-bold hover:underline">
-              Resend verification email
-            </button>
+
+          <!-- Error & Success Alert Boxes -->
+          <div id="stall-auth-error-box" class="hidden bg-rose-50 border border-rose-300 text-rose-800 text-xs p-3 rounded-xl flex items-start gap-2">
+            <span class="text-base flex-shrink-0">⚠️</span>
+            <span id="stall-auth-error-msg" class="leading-relaxed">Invalid bookstore credentials.</span>
           </div>
-        </div>
+          <div id="stall-auth-success-box" class="hidden bg-emerald-50 border border-emerald-300 text-emerald-800 text-xs p-3 rounded-xl flex items-start gap-2">
+            <span class="text-base flex-shrink-0">✅</span>
+            <span id="stall-auth-success-msg" class="leading-relaxed">Success!</span>
+          </div>
 
-        <!-- FORM 2: Book Stall Owner Registration -->
-        <div id="view-stall-signup" class="space-y-3 hidden">
-          <form id="form-stall-signup" onsubmit="handleBookStallSignUp(event)" class="space-y-3">
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <!-- FORM 1: Book Stall Sign In -->
+          <div id="view-stall-signin" class="space-y-3">
+            <form id="form-stall-login" onsubmit="handleBookStallLogin(event)" class="space-y-3">
               <div>
-                <label class="block text-xs font-bold text-slate-700 mb-1">Owner Full Name *</label>
-                <input type="text" required id="reg-stall-owner" placeholder="e.g. Ramesh Kulkarni" class="w-full text-xs p-2.5 rounded-lg border border-slate-300 amazon-focus font-medium" />
-              </div>
-              <div>
-                <label class="block text-xs font-bold text-slate-700 mb-1">Book Stall Name *</label>
-                <input type="text" required id="reg-stall-name" placeholder="e.g. Vidya Book House" class="w-full text-xs p-2.5 rounded-lg border border-slate-300 amazon-focus font-medium" />
-              </div>
-            </div>
-
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label class="block text-xs font-bold text-slate-700 mb-1">Email Address *</label>
-                <input type="email" required id="reg-stall-email" placeholder="owner@bookstall.com" class="w-full text-xs p-2.5 rounded-lg border border-slate-300 amazon-focus font-medium" />
-              </div>
-              <div>
-                <label class="block text-xs font-bold text-slate-700 mb-1">Phone Number *</label>
-                <input type="tel" required id="reg-stall-phone" placeholder="e.g. 9845012345" class="w-full text-xs p-2.5 rounded-lg border border-slate-300 amazon-focus font-medium font-mono" />
-              </div>
-            </div>
-
-            <div>
-              <label class="block text-xs font-bold text-slate-700 mb-1">Physical Bookstore Address *</label>
-              <input type="text" required id="reg-stall-address" placeholder="e.g. Shop #12, College Road, Near BVB Campus" class="w-full text-xs p-2.5 rounded-lg border border-slate-300 amazon-focus font-medium" />
-            </div>
-
-            <div class="grid grid-cols-3 gap-2">
-              <div>
-                <label class="block text-[11px] font-bold text-slate-700 mb-1">State *</label>
-                <input type="text" required id="reg-stall-state" value="Karnataka" class="w-full text-xs p-2 rounded-lg border border-slate-300 amazon-focus font-medium" />
-              </div>
-              <div>
-                <label class="block text-[11px] font-bold text-slate-700 mb-1">District *</label>
-                <input type="text" required id="reg-stall-district" value="Dharwad" placeholder="e.g. Dharwad" class="w-full text-xs p-2 rounded-lg border border-slate-300 amazon-focus font-medium" />
-              </div>
-              <div>
-                <label class="block text-[11px] font-bold text-slate-700 mb-1">City *</label>
-                <input type="text" required id="reg-stall-city" value="Hubli" placeholder="e.g. Hubli" class="w-full text-xs p-2 rounded-lg border border-slate-300 amazon-focus font-medium" />
-              </div>
-            </div>
-
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label class="block text-xs font-bold text-slate-700 mb-1">Shop / Trade Licence Number (Optional)</label>
-                <input type="text" id="reg-stall-licence" placeholder="e.g. HMC/TRADE/2026/88" class="w-full text-xs p-2.5 rounded-lg border border-slate-300 amazon-focus font-mono" />
-              </div>
-              <div>
-                <label class="block text-xs font-bold text-slate-700 mb-1">Account Password *</label>
+                <label for="stall-login-email" class="block text-xs font-bold text-slate-700 mb-1">Bookstore Registered Email *</label>
                 <div class="relative">
-                  <input type="password" required minlength="8" id="reg-stall-password" placeholder="Min 8 characters" class="w-full text-xs p-2.5 pr-8 rounded-lg border border-slate-300 amazon-focus font-medium" />
-                  <button type="button" onclick="togglePasswordVisibility('reg-stall-password', this)" class="absolute inset-y-0 right-0 pr-2.5 flex items-center text-slate-400 text-xs">👁️</button>
+                  <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400 text-sm pointer-events-none">🏬</span>
+                  <input 
+                    type="email" 
+                    required 
+                    autocomplete="email"
+                    id="stall-login-email" 
+                    placeholder="bookstore.owner@example.com" 
+                    class="w-full text-xs pl-9 pr-3 py-2.5 rounded-xl border border-slate-300 auth-focus font-medium text-slate-900 bg-white transition" 
+                  />
                 </div>
               </div>
+
+              <div>
+                <div class="flex items-center justify-between mb-1">
+                  <label for="stall-login-password" class="text-xs font-bold text-slate-700">Password *</label>
+                  <button type="button" onclick="openForgotPasswordModal('stall')" class="text-[11px] text-emerald-700 hover:text-emerald-900 hover:underline font-semibold">
+                    Forgot Password?
+                  </button>
+                </div>
+                <div class="relative">
+                  <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400 text-sm pointer-events-none">🔒</span>
+                  <input 
+                    type="password" 
+                    required 
+                    autocomplete="current-password"
+                    id="stall-login-password" 
+                    placeholder="Enter bookstore account password" 
+                    class="w-full text-xs pl-9 pr-10 py-2.5 rounded-xl border border-slate-300 auth-focus font-medium text-slate-900 bg-white transition" 
+                  />
+                  <button 
+                    type="button" 
+                    onclick="togglePasswordVisibility('stall-login-password', this)" 
+                    class="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-emerald-800 text-xs"
+                    title="Show/Hide Password"
+                  >👁️</button>
+                </div>
+              </div>
+
+              <div class="flex items-center justify-between pt-0.5">
+                <label class="flex items-center gap-2 cursor-pointer text-xs text-slate-600">
+                  <input type="checkbox" id="stall-login-remember" checked class="rounded text-emerald-700 cursor-pointer" />
+                  <span>Remember me</span>
+                </label>
+                <span class="text-[11px] text-emerald-700 font-semibold">Admin Approval Required</span>
+              </div>
+
+              <button 
+                type="submit" 
+                id="btn-stall-login" 
+                class="w-full bg-shelf-forest hover:bg-shelf-emerald text-white font-bold py-2.5 rounded-xl text-xs shadow-md hover:shadow-lg transition flex items-center justify-center gap-2"
+              >
+                <span id="stall-login-spinner" class="hidden animate-spin">🔄</span>
+                <span id="stall-login-btn-text">Sign In to Book Stall Dashboard</span>
+                <span>→</span>
+              </button>
+            </form>
+
+            <div class="bg-emerald-50/70 border border-emerald-200/80 rounded-xl p-2.5 text-[11px] text-emerald-900 flex items-start gap-2">
+              <span>ℹ️</span>
+              <span>Stall owner accounts become active only after Administrator verification. Signing in checks your live approval status automatically.</span>
             </div>
 
-            <div class="bg-amber-50 border border-amber-300 p-3 rounded-xl text-xs text-amber-950 font-medium">
-              ⏳ <strong>Approval Notice:</strong> After submitting, your application will be set to <strong>PENDING</strong>. The Administrator will review your bookstore details before granting access to the Book Stall Owner Dashboard.
+            <div class="text-center pt-2 border-t border-slate-100 text-xs text-slate-600">
+              Own a bookstore and not yet registered? 
+              <button type="button" onclick="switchStallAuthTab('signup')" class="text-emerald-700 font-bold hover:underline">
+                Register as Book Stall Owner
+              </button>
             </div>
+            <div class="text-center text-[11px] text-slate-500">
+              Haven't received your activation link? 
+              <button type="button" onclick="openResendVerificationModal('stall')" class="text-emerald-700 font-bold hover:underline">
+                Resend verification email
+              </button>
+            </div>
+          </div>
 
-            <button type="submit" id="btn-reg-stall" class="w-full bg-blue-700 hover:bg-blue-800 text-white font-black py-2.5 rounded-lg text-xs shadow-md transition flex items-center justify-center gap-2">
-              <span id="stall-reg-spinner" class="hidden animate-spin">🔄</span>
-              <span id="stall-reg-btn-text">Submit Book Stall Application for Admin Approval</span>
-              <span>→</span>
-            </button>
-          </form>
+          <!-- FORM 2: Book Stall Owner Registration -->
+          <div id="view-stall-signup" class="space-y-3 hidden">
+            <form id="form-stall-signup" onsubmit="handleBookStallSignUp(event)" class="space-y-3">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label for="reg-stall-owner" class="block text-xs font-bold text-slate-700 mb-1">Owner Full Name *</label>
+                  <input type="text" required id="reg-stall-owner" placeholder="e.g. Ramesh Kulkarni" class="w-full text-xs p-2.5 rounded-xl border border-slate-300 auth-focus font-medium" />
+                </div>
+                <div>
+                  <label for="reg-stall-name" class="block text-xs font-bold text-slate-700 mb-1">Book Stall Name *</label>
+                  <input type="text" required id="reg-stall-name" placeholder="e.g. Vidya Book House" class="w-full text-xs p-2.5 rounded-xl border border-slate-300 auth-focus font-medium" />
+                </div>
+              </div>
 
-          <div class="text-center pt-2 border-t border-slate-200 text-xs text-slate-600">
-            Already registered? 
-            <button onclick="switchStallAuthTab('signin')" class="text-blue-700 font-bold hover:underline">
-              Sign in to Book Stall Console
-            </button>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label for="reg-stall-email" class="block text-xs font-bold text-slate-700 mb-1">Email Address *</label>
+                  <input type="email" required id="reg-stall-email" placeholder="owner@bookstall.com" class="w-full text-xs p-2.5 rounded-xl border border-slate-300 auth-focus font-medium" />
+                </div>
+                <div>
+                  <label for="reg-stall-phone" class="block text-xs font-bold text-slate-700 mb-1">Phone Number *</label>
+                  <input type="tel" required pattern="[0-9+\-\s]{10,15}" id="reg-stall-phone" placeholder="9845012345" class="w-full text-xs p-2.5 rounded-xl border border-slate-300 auth-focus font-medium font-mono" />
+                </div>
+              </div>
+
+              <div>
+                <label for="reg-stall-address" class="block text-xs font-bold text-slate-700 mb-1">Physical Bookstore Address *</label>
+                <input type="text" required id="reg-stall-address" placeholder="Shop #12, College Road, Near Campus" class="w-full text-xs p-2.5 rounded-xl border border-slate-300 auth-focus font-medium" />
+              </div>
+
+              <div class="grid grid-cols-3 gap-2">
+                <div>
+                  <label for="reg-stall-state" class="block text-[11px] font-bold text-slate-700 mb-1">State *</label>
+                  <input type="text" required id="reg-stall-state" value="Karnataka" class="w-full text-xs p-2 rounded-xl border border-slate-300 auth-focus font-medium" />
+                </div>
+                <div>
+                  <label for="reg-stall-district" class="block text-[11px] font-bold text-slate-700 mb-1">District *</label>
+                  <input type="text" required id="reg-stall-district" value="Dharwad" placeholder="Dharwad" class="w-full text-xs p-2 rounded-xl border border-slate-300 auth-focus font-medium" />
+                </div>
+                <div>
+                  <label for="reg-stall-city" class="block text-[11px] font-bold text-slate-700 mb-1">City *</label>
+                  <input type="text" required id="reg-stall-city" value="Hubli" placeholder="Hubli" class="w-full text-xs p-2 rounded-xl border border-slate-300 auth-focus font-medium" />
+                </div>
+              </div>
+
+              <div>
+                <label for="reg-stall-licence" class="block text-xs font-bold text-slate-700 mb-1">Shop / Trade Licence Number (Optional)</label>
+                <input type="text" id="reg-stall-licence" placeholder="e.g. HMC/TRADE/2026/88" class="w-full text-xs p-2.5 rounded-xl border border-slate-300 auth-focus font-mono" />
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label for="reg-stall-password" class="block text-xs font-bold text-slate-700 mb-1">Account Password *</label>
+                  <div class="relative">
+                    <input type="password" required minlength="8" autocomplete="new-password" id="reg-stall-password" oninput="evaluatePasswordStrength(this.value, 'stall-reg'); checkPasswordMatch('reg-stall-password', 'reg-stall-password-confirm', 'stall-reg-match-hint')" placeholder="Min 8 characters" class="w-full text-xs p-2.5 pr-8 rounded-xl border border-slate-300 auth-focus font-medium" />
+                    <button type="button" onclick="togglePasswordVisibility('reg-stall-password', this)" class="absolute inset-y-0 right-0 pr-2.5 flex items-center text-slate-400 hover:text-emerald-800 text-xs">👁️</button>
+                  </div>
+                </div>
+                <div>
+                  <label for="reg-stall-password-confirm" class="block text-xs font-bold text-slate-700 mb-1">Confirm Password *</label>
+                  <div class="relative">
+                    <input type="password" required minlength="8" autocomplete="new-password" id="reg-stall-password-confirm" oninput="checkPasswordMatch('reg-stall-password', 'reg-stall-password-confirm', 'stall-reg-match-hint')" placeholder="Re-enter password" class="w-full text-xs p-2.5 pr-8 rounded-xl border border-slate-300 auth-focus font-medium" />
+                    <button type="button" onclick="togglePasswordVisibility('reg-stall-password-confirm', this)" class="absolute inset-y-0 right-0 pr-2.5 flex items-center text-slate-400 hover:text-emerald-800 text-xs">👁️</button>
+                  </div>
+                  <p id="stall-reg-match-hint" class="text-[10px] mt-1 hidden font-semibold"></p>
+                </div>
+              </div>
+
+              <!-- Live Password Strength Indicator -->
+              <div class="bg-emerald-50/60 border border-emerald-100 rounded-xl p-2.5 space-y-1">
+                <div class="flex items-center justify-between text-[10px] font-bold">
+                  <span class="text-slate-600">Password Strength:</span>
+                  <span id="stall-reg-strength-label" class="text-slate-400">Enter 8+ chars</span>
+                </div>
+                <div class="w-full bg-slate-200 rounded-full h-1.5 overflow-hidden">
+                  <div id="stall-reg-strength-bar" class="h-1.5 rounded-full bg-slate-300 transition-all duration-300" style="width: 0%"></div>
+                </div>
+              </div>
+
+              <div class="bg-amber-50 border border-amber-300 p-3 rounded-xl text-xs text-amber-950 font-medium">
+                ⏳ <strong>Approval Workflow:</strong> Your registration enters status <strong>PENDING</strong>. The Administrator must review and approve your bookstore before dashboard access is unlocked.
+              </div>
+
+              <button type="submit" id="btn-reg-stall" class="w-full bg-shelf-forest hover:bg-shelf-emerald text-white font-bold py-2.5 rounded-xl text-xs shadow-md transition flex items-center justify-center gap-2">
+                <span id="stall-reg-spinner" class="hidden animate-spin">🔄</span>
+                <span id="stall-reg-btn-text">Submit Book Stall Application for Admin Approval</span>
+                <span>→</span>
+              </button>
+            </form>
+
+            <div class="text-center pt-2 border-t border-slate-100 text-xs text-slate-600">
+              Already registered? 
+              <button type="button" onclick="switchStallAuthTab('signin')" class="text-emerald-700 font-bold hover:underline">
+                Sign in to Book Stall Console
+              </button>
+            </div>
           </div>
         </div>
-      </div>
 
-      <div class="pt-3 border-t border-slate-200 flex items-center justify-between text-[11px] text-slate-500 flex-shrink-0">
-        <span>🔒 SECOND SHELF Partner Verification</span>
-        <button onclick="closeModal('modal-login-stall')" class="text-slate-600 hover:text-slate-900 font-bold">Close Window</button>
+        <div class="pt-2.5 border-t border-emerald-100 flex items-center justify-between text-[11px] text-slate-500 flex-shrink-0">
+          <span>🔒 SECOND SHELF Partner Verification</span>
+          <button onclick="closeModal('modal-login-stall')" class="text-slate-600 hover:text-shelf-forest font-bold">Close</button>
+        </div>
       </div>
     </div>
   </div>
 
   <!-- ==================================================================== -->
   <!-- 3. MODAL: RECYCLE & SCRAP OWNER LOGIN & REGISTRATION                 -->
-  <!-- Completely separate & isolated. Shows ONLY Scrap Login & Application -->
+  <!-- Isolated Recycler Portal with Approval Status & Verification         -->
   <!-- ==================================================================== -->
-  <div id="modal-login-scrap" class="fixed inset-0 z-50 modal-backdrop hidden overflow-y-auto p-4 flex items-center justify-center">
-    <div class="bg-white rounded-2xl shadow-2xl max-w-lg w-full p-6 text-slate-900 border border-slate-200 max-h-[94vh] flex flex-col transition-all">
-      <!-- Modal Header -->
-      <div class="flex items-center justify-between pb-3 border-b border-slate-200 flex-shrink-0">
-        <div class="flex items-center gap-2.5">
-          <div class="w-10 h-10 rounded-xl bg-amber-950 border border-amber-500 flex items-center justify-center text-amber-300 text-lg font-black shadow-sm">
-            ♻️
-          </div>
-          <div>
-            <h3 class="text-base font-extrabold text-slate-900">Recycle & Scrap Dealer Portal</h3>
-            <p class="text-[11px] text-slate-500 font-medium">Commercial paper recycling & scrap yard management (min 10 kg)</p>
-          </div>
-        </div>
-        <button onclick="closeModal('modal-login-scrap')" class="text-slate-400 hover:text-slate-700 text-2xl font-bold w-8 h-8 flex items-center justify-center rounded-lg hover:bg-slate-100 transition">&times;</button>
-      </div>
+  <div id="modal-login-scrap" class="fixed inset-0 z-50 modal-backdrop hidden overflow-y-auto p-3 sm:p-4 flex items-center justify-center">
+    <div class="auth-modal-card bg-white rounded-3xl shadow-2xl max-w-4xl w-full overflow-hidden text-slate-900 border border-emerald-200 max-h-[95vh] flex flex-col md:flex-row">
+      
+      <!-- Left Showcase Panel -->
+      <div class="bg-gradient-to-br from-shelf-dark via-emerald-950 to-shelf-emerald text-white p-5 sm:p-7 md:w-[38%] flex flex-col justify-between gap-4 flex-shrink-0 relative overflow-hidden">
+        <div class="absolute -bottom-12 -right-12 w-40 h-40 rounded-full bg-emerald-400/10 blur-xl pointer-events-none"></div>
 
-      <!-- Auth Tabs: Sign In vs Register Scrap Business -->
-      <div class="grid grid-cols-2 p-1 bg-slate-100 rounded-xl mt-3 flex-shrink-0 font-bold text-xs text-center border border-slate-200">
-        <button type="button" id="tab-scrap-signin" onclick="switchScrapAuthTab('signin')" class="py-2 rounded-lg bg-white text-slate-900 shadow-sm transition">
-          Scrap Dealer Sign In
-        </button>
-        <button type="button" id="tab-scrap-signup" onclick="switchScrapAuthTab('signup')" class="py-2 rounded-lg text-slate-600 hover:text-slate-900 transition">
-          Register Scrap Business
-        </button>
-      </div>
-
-      <div class="overflow-y-auto py-3 flex-1 pr-1 space-y-3">
-        <!-- Error & Success Alert Boxes -->
-        <div id="scrap-auth-error-box" class="hidden bg-rose-50 border border-rose-300 text-rose-800 text-xs p-3 rounded-xl flex items-start gap-2">
-          <span class="text-base flex-shrink-0">⚠️</span>
-          <span id="scrap-auth-error-msg" class="leading-relaxed">Invalid scrap dealer credentials.</span>
-        </div>
-        <div id="scrap-auth-success-box" class="hidden bg-emerald-50 border border-emerald-300 text-emerald-800 text-xs p-3 rounded-xl flex items-start gap-2">
-          <span class="text-base flex-shrink-0">✅</span>
-          <span id="scrap-auth-success-msg" class="leading-relaxed">Success!</span>
-        </div>
-
-        <!-- FORM 1: Scrap Business Sign In -->
-        <div id="view-scrap-signin" class="space-y-3">
-          <form id="form-scrap-login" onsubmit="handleScrapOwnerLogin(event)" class="space-y-3">
+        <div class="relative z-10 flex items-center justify-between md:block">
+          <div class="flex items-center gap-2.5">
+            <div class="w-10 h-10 rounded-xl bg-white/10 border border-emerald-400/50 backdrop-blur flex items-center justify-center shadow-inner">
+              <svg class="w-6 h-6 text-emerald-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1-2.5-2.5Z"/>
+                <path d="M6 2v20"/>
+                <path d="M10.5 7.5c2.2 0 4 1.6 4 3.8-2.2 0-4-1.6-4-3.8Z" fill="#6ee7b7"/>
+              </svg>
+            </div>
             <div>
-              <label class="block text-xs font-bold text-slate-700 mb-1">Registered Scrap Business Email *</label>
+              <span class="text-lg font-black tracking-wider text-white">SECOND <span class="text-emerald-300">SHELF</span></span>
+              <span class="block text-[10px] text-emerald-200/90 font-semibold tracking-wide">Scrap &amp; Paper Recycling Portal</span>
+            </div>
+          </div>
+          <button onclick="closeModal('modal-login-scrap')" class="md:hidden text-emerald-100 hover:text-white text-2xl font-bold w-8 h-8 flex items-center justify-center rounded-lg hover:bg-white/10 transition">&times;</button>
+        </div>
+
+        <!-- Paper Recycling Sustainability Illustration -->
+        <div class="hidden md:flex flex-col items-center justify-center py-2 relative z-10">
+          <div class="w-full max-w-[230px] bg-white/10 border border-emerald-400/30 rounded-2xl p-4 backdrop-blur-sm shadow-lg">
+            <svg viewBox="0 0 240 160" class="w-full h-auto" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <circle cx="120" cy="80" r="60" fill="#d8f3dc" fill-opacity="0.14"/>
+              <!-- Recycling triangle arrows -->
+              <path d="M120 26L146 66H94L120 26Z" stroke="#6ee7b7" stroke-width="4" stroke-linejoin="round" fill="#10b981" fill-opacity="0.25"/>
+              <!-- Paper bundle + weighing scale -->
+              <rect x="66" y="76" width="108" height="22" rx="4" fill="#ffffff" stroke="#065f46" stroke-width="2"/>
+              <path d="M78 83H162M78 90H150" stroke="#a7f3d0" stroke-width="2.5" stroke-linecap="round"/>
+              <rect x="74" y="102" width="92" height="22" rx="4" fill="#d8f3dc" stroke="#065f46" stroke-width="2"/>
+              <text x="120" y="117" text-anchor="middle" fill="#065f46" font-size="11" font-weight="bold">MIN 10 KG BATCHES</text>
+              <!-- Eco sprout -->
+              <circle cx="182" cy="40" r="15" fill="#34d399" stroke="#ffffff" stroke-width="2"/>
+              <path d="M182 47V34M182 39C182 34 188 31 191 33C190 38 186 40 182 39Z" stroke="#ffffff" stroke-width="2" stroke-linecap="round"/>
+            </svg>
+          </div>
+          <div class="mt-4 text-center space-y-1.5">
+            <h4 class="text-sm font-extrabold text-white">Circular Paper Recycling</h4>
+            <p class="text-[11px] text-emerald-100/90 leading-relaxed">
+              Quote per-kg rates on bulk scrap batches (&ge; 10 kg), schedule doorstep pickup, and settle transparently.
+            </p>
+          </div>
+        </div>
+
+        <div class="hidden md:space-y-2 md:block relative z-10 text-[11px] text-emerald-100">
+          <div class="flex items-center gap-2 bg-white/10 px-3 py-2 rounded-xl border border-emerald-400/20">
+            <span class="text-amber-300 font-bold">⏳</span>
+            <span>Requires KSPCB / business verification by Admin</span>
+          </div>
+          <div class="flex items-center gap-2 bg-white/10 px-3 py-2 rounded-xl border border-emerald-400/20">
+            <span class="text-emerald-300 font-bold">✓</span>
+            <span>DPDP privacy protection until offer acceptance</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right White Interactive Panel -->
+      <div class="flex-1 p-5 sm:p-6 flex flex-col max-h-[82vh] md:max-h-[95vh] bg-white">
+        <div class="flex items-center justify-between gap-2 pb-3 border-b border-emerald-100 flex-shrink-0">
+          <div>
+            <span class="inline-flex items-center gap-1 bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full">
+              ♻️ Scrap &amp; Recycling Owner Portal
+            </span>
+            <h3 class="text-base sm:text-lg font-extrabold text-slate-900 mt-1">Recycle &amp; Scrap Dealer Access</h3>
+          </div>
+          <button onclick="closeModal('modal-login-scrap')" class="hidden md:flex text-slate-400 hover:text-slate-700 text-2xl font-bold w-8 h-8 items-center justify-center rounded-lg hover:bg-emerald-50 transition">&times;</button>
+        </div>
+
+        <!-- Portal Switcher Navigation -->
+        <div class="flex items-center gap-1.5 pt-2.5 pb-1 overflow-x-auto flex-shrink-0 text-[11px] font-bold" style="scrollbar-width: none;">
+          <span class="text-slate-400 whitespace-nowrap mr-0.5">Portal:</span>
+          <button type="button" onclick="openLoginPortal('seller')" class="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-200 whitespace-nowrap transition">👤 User</button>
+          <button type="button" onclick="openLoginPortal('book_stall')" class="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-200 whitespace-nowrap transition">🏬 Book Stall</button>
+          <button type="button" onclick="openLoginPortal('raddi_owner')" class="px-2.5 py-1 rounded-full bg-shelf-forest text-white whitespace-nowrap shadow-sm">♻️ Scrap Owner</button>
+          <button type="button" onclick="openLoginPortal('admin')" class="px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 hover:bg-rose-50 hover:text-rose-700 border border-slate-200 whitespace-nowrap transition">🛡️ Admin</button>
+        </div>
+
+        <!-- Auth Tabs: Sign In vs Register Scrap Business -->
+        <div class="grid grid-cols-2 p-1 bg-emerald-50/90 rounded-xl mt-2 flex-shrink-0 font-bold text-xs text-center border border-emerald-200/80">
+          <button type="button" id="tab-scrap-signin" onclick="switchScrapAuthTab('signin')" class="py-2 rounded-lg bg-white text-shelf-forest shadow-sm transition">
+            Scrap Dealer Sign In
+          </button>
+          <button type="button" id="tab-scrap-signup" onclick="switchScrapAuthTab('signup')" class="py-2 rounded-lg text-slate-600 hover:text-shelf-forest transition">
+            Register Scrap Business
+          </button>
+        </div>
+
+        <div class="overflow-y-auto py-3.5 flex-1 pr-1 space-y-3">
+          <!-- Owner Approval Status Display Card -->
+          <div id="scrap-approval-status-card" class="hidden rounded-xl p-3.5 border text-xs space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-extrabold text-slate-900" id="scrap-status-card-title">Scrap Business Status</span>
+              <span id="scrap-status-card-badge" class="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wide">PENDING</span>
+            </div>
+            <p id="scrap-status-card-desc" class="text-xs leading-relaxed"></p>
+          </div>
+
+          <!-- Error & Success Alert Boxes -->
+          <div id="scrap-auth-error-box" class="hidden bg-rose-50 border border-rose-300 text-rose-800 text-xs p-3 rounded-xl flex items-start gap-2">
+            <span class="text-base flex-shrink-0">⚠️</span>
+            <span id="scrap-auth-error-msg" class="leading-relaxed">Invalid scrap dealer credentials.</span>
+          </div>
+          <div id="scrap-auth-success-box" class="hidden bg-emerald-50 border border-emerald-300 text-emerald-800 text-xs p-3 rounded-xl flex items-start gap-2">
+            <span class="text-base flex-shrink-0">✅</span>
+            <span id="scrap-auth-success-msg" class="leading-relaxed">Success!</span>
+          </div>
+
+          <!-- FORM 1: Scrap Business Sign In -->
+          <div id="view-scrap-signin" class="space-y-3">
+            <form id="form-scrap-login" onsubmit="handleScrapOwnerLogin(event)" class="space-y-3">
+              <div>
+                <label for="scrap-login-email" class="block text-xs font-bold text-slate-700 mb-1">Registered Scrap Business Email *</label>
+                <div class="relative">
+                  <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400 text-sm pointer-events-none">♻️</span>
+                  <input 
+                    type="email" 
+                    required 
+                    autocomplete="email"
+                    id="scrap-login-email" 
+                    placeholder="scrap.dealer@example.com" 
+                    class="w-full text-xs pl-9 pr-3 py-2.5 rounded-xl border border-slate-300 auth-focus font-medium text-slate-900 bg-white transition" 
+                  />
+                </div>
+              </div>
+
+              <div>
+                <div class="flex items-center justify-between mb-1">
+                  <label for="scrap-login-password" class="text-xs font-bold text-slate-700">Password *</label>
+                  <button type="button" onclick="openForgotPasswordModal('scrap')" class="text-[11px] text-emerald-700 hover:text-emerald-900 hover:underline font-semibold">
+                    Forgot Password?
+                  </button>
+                </div>
+                <div class="relative">
+                  <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400 text-sm pointer-events-none">🔒</span>
+                  <input 
+                    type="password" 
+                    required 
+                    autocomplete="current-password"
+                    id="scrap-login-password" 
+                    placeholder="Enter scrap depot password" 
+                    class="w-full text-xs pl-9 pr-10 py-2.5 rounded-xl border border-slate-300 auth-focus font-medium text-slate-900 bg-white transition" 
+                  />
+                  <button 
+                    type="button" 
+                    onclick="togglePasswordVisibility('scrap-login-password', this)" 
+                    class="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-emerald-800 text-xs"
+                    title="Show/Hide Password"
+                  >👁️</button>
+                </div>
+              </div>
+
+              <div class="flex items-center justify-between pt-0.5">
+                <label class="flex items-center gap-2 cursor-pointer text-xs text-slate-600">
+                  <input type="checkbox" id="scrap-login-remember" checked class="rounded text-emerald-700 cursor-pointer" />
+                  <span>Remember me</span>
+                </label>
+                <span class="text-[11px] text-emerald-700 font-semibold">Admin Approval Required</span>
+              </div>
+
+              <button 
+                type="submit" 
+                id="btn-scrap-login" 
+                class="w-full bg-shelf-forest hover:bg-shelf-emerald text-white font-bold py-2.5 rounded-xl text-xs shadow-md hover:shadow-lg transition flex items-center justify-center gap-2"
+              >
+                <span id="scrap-login-spinner" class="hidden animate-spin">🔄</span>
+                <span id="scrap-login-btn-text">Sign In to Scrap Business Dashboard</span>
+                <span>→</span>
+              </button>
+            </form>
+
+            <div class="bg-emerald-50/70 border border-emerald-200/80 rounded-xl p-2.5 text-[11px] text-emerald-900 flex items-start gap-2">
+              <span>ℹ️</span>
+              <span>Scrap dealer applications require Administrator approval before accessing customer scrap pickup requests.</span>
+            </div>
+
+            <div class="text-center pt-2 border-t border-slate-100 text-xs text-slate-600">
+              Operate a paper recycling yard? 
+              <button type="button" onclick="switchScrapAuthTab('signup')" class="text-emerald-700 font-bold hover:underline">
+                Register Scrap Business
+              </button>
+            </div>
+            <div class="text-center text-[11px] text-slate-500">
+              Haven't received your activation link? 
+              <button type="button" onclick="openResendVerificationModal('scrap')" class="text-emerald-700 font-bold hover:underline">
+                Resend verification email
+              </button>
+            </div>
+          </div>
+
+          <!-- FORM 2: Scrap Business Owner Registration -->
+          <div id="view-scrap-signup" class="space-y-3 hidden">
+            <form id="form-scrap-signup" onsubmit="handleScrapOwnerSignUp(event)" class="space-y-3">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label for="reg-scrap-owner" class="block text-xs font-bold text-slate-700 mb-1">Owner Full Name *</label>
+                  <input type="text" required id="reg-scrap-owner" placeholder="e.g. Anand Pattar" class="w-full text-xs p-2.5 rounded-xl border border-slate-300 auth-focus font-medium" />
+                </div>
+                <div>
+                  <label for="reg-scrap-name" class="block text-xs font-bold text-slate-700 mb-1">Scrap Business Name *</label>
+                  <input type="text" required id="reg-scrap-name" placeholder="e.g. Eco Paper Recyclers" class="w-full text-xs p-2.5 rounded-xl border border-slate-300 auth-focus font-medium" />
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label for="reg-scrap-email" class="block text-xs font-bold text-slate-700 mb-1">Email Address *</label>
+                  <input type="email" required id="reg-scrap-email" placeholder="owner@ecorecyclers.in" class="w-full text-xs p-2.5 rounded-xl border border-slate-300 auth-focus font-medium" />
+                </div>
+                <div>
+                  <label for="reg-scrap-phone" class="block text-xs font-bold text-slate-700 mb-1">Phone Number *</label>
+                  <input type="tel" required pattern="[0-9+\-\s]{10,15}" id="reg-scrap-phone" placeholder="9845012345" class="w-full text-xs p-2.5 rounded-xl border border-slate-300 auth-focus font-medium font-mono" />
+                </div>
+              </div>
+
+              <div>
+                <label for="reg-scrap-address" class="block text-xs font-bold text-slate-700 mb-1">Scrap Yard / Depot Physical Address *</label>
+                <input type="text" required id="reg-scrap-address" placeholder="Yard #4, Industrial Estate, Gokul Road" class="w-full text-xs p-2.5 rounded-xl border border-slate-300 auth-focus font-medium" />
+              </div>
+
+              <div class="grid grid-cols-3 gap-2">
+                <div>
+                  <label for="reg-scrap-state" class="block text-[11px] font-bold text-slate-700 mb-1">State *</label>
+                  <input type="text" required id="reg-scrap-state" value="Karnataka" class="w-full text-xs p-2 rounded-xl border border-slate-300 auth-focus font-medium" />
+                </div>
+                <div>
+                  <label for="reg-scrap-district" class="block text-[11px] font-bold text-slate-700 mb-1">District *</label>
+                  <input type="text" required id="reg-scrap-district" value="Dharwad" placeholder="Dharwad" class="w-full text-xs p-2 rounded-xl border border-slate-300 auth-focus font-medium" />
+                </div>
+                <div>
+                  <label for="reg-scrap-city" class="block text-[11px] font-bold text-slate-700 mb-1">City *</label>
+                  <input type="text" required id="reg-scrap-city" value="Hubli" placeholder="Hubli" class="w-full text-xs p-2 rounded-xl border border-slate-300 auth-focus font-medium" />
+                </div>
+              </div>
+
+              <div>
+                <label for="reg-scrap-licence" class="block text-xs font-bold text-slate-700 mb-1">KSPCB / Trade Licence (Optional)</label>
+                <input type="text" id="reg-scrap-licence" placeholder="e.g. KSPCB/WPR/2026/09" class="w-full text-xs p-2.5 rounded-xl border border-slate-300 auth-focus font-mono" />
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label for="reg-scrap-password" class="block text-xs font-bold text-slate-700 mb-1">Account Password *</label>
+                  <div class="relative">
+                    <input type="password" required minlength="8" autocomplete="new-password" id="reg-scrap-password" oninput="evaluatePasswordStrength(this.value, 'scrap-reg'); checkPasswordMatch('reg-scrap-password', 'reg-scrap-password-confirm', 'scrap-reg-match-hint')" placeholder="Min 8 characters" class="w-full text-xs p-2.5 pr-8 rounded-xl border border-slate-300 auth-focus font-medium" />
+                    <button type="button" onclick="togglePasswordVisibility('reg-scrap-password', this)" class="absolute inset-y-0 right-0 pr-2.5 flex items-center text-slate-400 hover:text-emerald-800 text-xs">👁️</button>
+                  </div>
+                </div>
+                <div>
+                  <label for="reg-scrap-password-confirm" class="block text-xs font-bold text-slate-700 mb-1">Confirm Password *</label>
+                  <div class="relative">
+                    <input type="password" required minlength="8" autocomplete="new-password" id="reg-scrap-password-confirm" oninput="checkPasswordMatch('reg-scrap-password', 'reg-scrap-password-confirm', 'scrap-reg-match-hint')" placeholder="Re-enter password" class="w-full text-xs p-2.5 pr-8 rounded-xl border border-slate-300 auth-focus font-medium" />
+                    <button type="button" onclick="togglePasswordVisibility('reg-scrap-password-confirm', this)" class="absolute inset-y-0 right-0 pr-2.5 flex items-center text-slate-400 hover:text-emerald-800 text-xs">👁️</button>
+                  </div>
+                  <p id="scrap-reg-match-hint" class="text-[10px] mt-1 hidden font-semibold"></p>
+                </div>
+              </div>
+
+              <!-- Live Password Strength Indicator -->
+              <div class="bg-emerald-50/60 border border-emerald-100 rounded-xl p-2.5 space-y-1">
+                <div class="flex items-center justify-between text-[10px] font-bold">
+                  <span class="text-slate-600">Password Strength:</span>
+                  <span id="scrap-reg-strength-label" class="text-slate-400">Enter 8+ chars</span>
+                </div>
+                <div class="w-full bg-slate-200 rounded-full h-1.5 overflow-hidden">
+                  <div id="scrap-reg-strength-bar" class="h-1.5 rounded-full bg-slate-300 transition-all duration-300" style="width: 0%"></div>
+                </div>
+              </div>
+
+              <div class="bg-amber-50 border border-amber-300 p-3 rounded-xl text-xs text-amber-950 font-medium">
+                ⏳ <strong>Approval Workflow:</strong> Your status will be set to <strong>PENDING</strong>. Administrator review is required before dashboard access is granted.
+              </div>
+
+              <button type="submit" id="btn-reg-scrap" class="w-full bg-shelf-forest hover:bg-shelf-emerald text-white font-bold py-2.5 rounded-xl text-xs shadow-md transition flex items-center justify-center gap-2">
+                <span id="scrap-reg-spinner" class="hidden animate-spin">🔄</span>
+                <span id="scrap-reg-btn-text">Submit Scrap Business Application for Admin Approval</span>
+                <span>→</span>
+              </button>
+            </form>
+
+            <div class="text-center pt-2 border-t border-slate-100 text-xs text-slate-600">
+              Already registered scrap business? 
+              <button type="button" onclick="switchScrapAuthTab('signin')" class="text-emerald-700 font-bold hover:underline">
+                Sign In to Scrap Console
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="pt-2.5 border-t border-emerald-100 flex items-center justify-between text-[11px] text-slate-500 flex-shrink-0">
+          <span>🔒 SECOND SHELF Scrap Partner Verification</span>
+          <button onclick="closeModal('modal-login-scrap')" class="text-slate-600 hover:text-shelf-forest font-bold">Close</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================================================================== -->
+  <!-- 4. MODAL: PROTECTED ADMINISTRATOR LOGIN                              -->
+  <!-- Completely separate & isolated. STRICTLY 1 Admin. NO registration.   -->
+  <!-- ==================================================================== -->
+  <div id="modal-login-admin" class="fixed inset-0 z-50 modal-backdrop hidden overflow-y-auto p-3 sm:p-4 flex items-center justify-center">
+    <div class="auth-modal-card bg-white rounded-3xl shadow-2xl max-w-3xl w-full overflow-hidden text-slate-900 border-2 border-emerald-300 max-h-[95vh] flex flex-col md:flex-row">
+      
+      <!-- Left Dark Green Security Brand Panel -->
+      <div class="bg-gradient-to-br from-shelf-dark via-emerald-950 to-slate-900 text-white p-5 sm:p-7 md:w-[40%] flex flex-col justify-between gap-4 flex-shrink-0 relative overflow-hidden">
+        <div class="relative z-10 flex items-center justify-between md:block">
+          <div class="flex items-center gap-2.5">
+            <div class="w-10 h-10 rounded-xl bg-white/10 border border-emerald-400/50 flex items-center justify-center shadow-inner">
+              <svg class="w-6 h-6 text-emerald-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+                <path d="M9 12l2 2 4-4"/>
+              </svg>
+            </div>
+            <div>
+              <span class="text-lg font-black tracking-wider text-white">SECOND <span class="text-emerald-300">SHELF</span></span>
+              <span class="block text-[10px] text-emerald-200/90 font-semibold tracking-wide">Governance &amp; Security</span>
+            </div>
+          </div>
+          <button onclick="closeModal('modal-login-admin')" class="md:hidden text-emerald-100 hover:text-white text-2xl font-bold w-8 h-8 flex items-center justify-center rounded-lg hover:bg-white/10 transition">&times;</button>
+        </div>
+
+        <div class="hidden md:space-y-3 md:block relative z-10">
+          <div class="inline-flex items-center gap-1.5 bg-rose-500/20 border border-rose-400/40 text-rose-200 text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-full">
+            🛡️ Root Administrator Only
+          </div>
+          <h4 class="text-base font-extrabold text-white leading-snug">Platform Governance &amp; Partner Approvals</h4>
+          <p class="text-[11px] text-emerald-100/80 leading-relaxed">
+            Protected console restricted exclusively to the platform creator. Manage partner verifications, owner accounts, disputes, and regional analytics.
+          </p>
+        </div>
+
+        <div class="hidden md:block relative z-10 text-[11px] text-emerald-200 bg-white/5 border border-white/10 rounded-xl p-3">
+          🔒 Public registration is permanently disabled for Administrator accounts. Verified via Supabase RLS <code>is_admin()</code>.
+        </div>
+      </div>
+
+      <!-- Right White Interactive Form Panel -->
+      <div class="flex-1 p-5 sm:p-6 flex flex-col max-h-[82vh] md:max-h-[95vh] bg-white">
+        <div class="flex items-center justify-between gap-2 pb-3 border-b border-emerald-100 flex-shrink-0">
+          <div>
+            <div class="flex items-center gap-1.5">
+              <span class="inline-flex items-center gap-1 bg-rose-50 text-rose-800 border border-rose-200 text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full">
+                🛡️ Root Access
+              </span>
+            </div>
+            <h3 class="text-base sm:text-lg font-extrabold text-slate-900 mt-1">Administrator Console Login</h3>
+          </div>
+          <button onclick="closeModal('modal-login-admin')" class="hidden md:flex text-slate-400 hover:text-slate-700 text-2xl font-bold w-8 h-8 items-center justify-center rounded-lg hover:bg-emerald-50 transition">&times;</button>
+        </div>
+
+        <!-- Portal Switcher Navigation -->
+        <div class="flex items-center gap-1.5 pt-2.5 pb-1 overflow-x-auto flex-shrink-0 text-[11px] font-bold" style="scrollbar-width: none;">
+          <span class="text-slate-400 whitespace-nowrap mr-0.5">Portal:</span>
+          <button type="button" onclick="openLoginPortal('seller')" class="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-200 whitespace-nowrap transition">👤 User</button>
+          <button type="button" onclick="openLoginPortal('book_stall')" class="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-200 whitespace-nowrap transition">🏬 Book Stall</button>
+          <button type="button" onclick="openLoginPortal('raddi_owner')" class="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-200 whitespace-nowrap transition">♻️ Scrap Owner</button>
+          <button type="button" onclick="openLoginPortal('admin')" class="px-2.5 py-1 rounded-full bg-rose-800 text-white whitespace-nowrap shadow-sm">🛡️ Admin</button>
+        </div>
+
+        <div class="overflow-y-auto py-4 flex-1 pr-1 space-y-3">
+          <!-- Error & Success Alert Boxes -->
+          <div id="admin-auth-error-box" class="hidden bg-rose-50 border border-rose-300 text-rose-900 text-xs p-3 rounded-xl flex items-start gap-2">
+            <span class="text-base flex-shrink-0">⚠️</span>
+            <span id="admin-auth-error-msg" class="leading-relaxed">Access Denied: Invalid administrator credentials.</span>
+          </div>
+          <div id="admin-auth-success-box" class="hidden bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs p-3 rounded-xl flex items-start gap-2">
+            <span class="text-base flex-shrink-0">✅</span>
+            <span id="admin-auth-success-msg" class="leading-relaxed">Admin Authenticated! Opening Administration Console...</span>
+          </div>
+
+          <form id="form-admin-login" onsubmit="handleMasterAdminLogin(event)" class="space-y-3.5">
+            <div>
+              <label for="admin-login-email" class="block text-xs font-bold text-slate-700 mb-1">Designated Administrator Email *</label>
               <div class="relative">
-                <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400 text-sm pointer-events-none">♻️</span>
+                <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400 text-sm pointer-events-none">✉️</span>
                 <input 
                   type="email" 
                   required 
-                  id="scrap-login-email" 
-                  placeholder="scrap.dealer@example.com" 
-                  class="w-full text-xs pl-9 pr-3 py-2.5 rounded-lg border border-slate-300 amazon-focus font-medium text-slate-900" 
+                  id="admin-login-email" 
+                  value="ganeshhonnalli07@gmail.com" 
+                  readonly
+                  class="w-full text-xs pl-9 pr-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 font-bold text-slate-900 cursor-not-allowed" 
                 />
               </div>
+              <span class="text-[10px] text-slate-500 mt-1 block">Provisioned single-authority administrator account</span>
             </div>
 
             <div>
               <div class="flex items-center justify-between mb-1">
-                <label class="text-xs font-bold text-slate-700">Password *</label>
-                <button type="button" onclick="openForgotPasswordModal('scrap')" class="text-[11px] text-amber-700 hover:text-amber-900 hover:underline font-semibold">
-                  Forgot Password?
+                <label for="admin-login-password" class="text-xs font-bold text-slate-700">Administrator Password *</label>
+                <button type="button" onclick="openForgotPasswordModal('admin')" class="text-[11px] text-emerald-700 hover:text-emerald-900 hover:underline font-semibold">
+                  Reset Admin Password
                 </button>
               </div>
               <div class="relative">
@@ -2316,233 +2899,40 @@
                 <input 
                   type="password" 
                   required 
-                  id="scrap-login-password" 
-                  placeholder="Enter scrap depot password" 
-                  class="w-full text-xs pl-9 pr-10 py-2.5 rounded-lg border border-slate-300 amazon-focus font-medium text-slate-900" 
+                  autocomplete="current-password"
+                  id="admin-login-password" 
+                  placeholder="Enter your administrator password" 
+                  class="w-full text-xs pl-9 pr-10 py-2.5 rounded-xl border border-slate-300 auth-focus font-medium text-slate-900 bg-white transition" 
                 />
                 <button 
                   type="button" 
-                  onclick="togglePasswordVisibility('scrap-login-password', this)" 
-                  class="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-700 text-xs"
+                  onclick="togglePasswordVisibility('admin-login-password', this)" 
+                  class="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-emerald-800 text-xs"
                   title="Show/Hide Password"
                 >👁️</button>
               </div>
             </div>
 
-            <div class="flex items-center justify-between pt-1">
-              <label class="flex items-center gap-2 cursor-pointer text-xs text-slate-600">
-                <input type="checkbox" id="scrap-login-remember" checked class="rounded text-amber-700 cursor-pointer" />
-                <span>Remember me</span>
-              </label>
-              <span class="text-[11px] text-slate-400">Scrap Dealer Clearance</span>
+            <div class="bg-rose-50 border border-rose-200 p-3 rounded-xl text-xs text-rose-950 font-medium">
+              🛡️ <strong>Restricted Access:</strong> Public Administrator registration is disabled. Access is enforced via Supabase Auth and database RLS policies.
             </div>
 
             <button 
               type="submit" 
-              id="btn-scrap-login" 
-              class="w-full bg-amber-800 hover:bg-amber-900 text-white font-black py-2.5 rounded-lg text-xs shadow-md transition flex items-center justify-center gap-2"
+              id="btn-admin-login" 
+              class="w-full bg-shelf-dark hover:bg-shelf-forest text-white font-bold py-2.5 rounded-xl text-xs shadow-md transition flex items-center justify-center gap-2 border border-emerald-800"
             >
-              <span id="scrap-login-spinner" class="hidden animate-spin">🔄</span>
-              <span id="scrap-login-btn-text">Sign In to Scrap Business Dashboard</span>
+              <span id="admin-login-spinner" class="hidden animate-spin">🔄</span>
+              <span id="admin-login-btn-text">Authenticate Administrator Access</span>
               <span>→</span>
             </button>
           </form>
-
-          <div class="text-center pt-2 border-t border-slate-200 text-xs text-slate-600">
-            Operate a paper recycling yard? 
-            <button onclick="switchScrapAuthTab('signup')" class="text-amber-800 font-bold hover:underline">
-              Register Scrap Business
-            </button>
-          </div>
-          <div class="text-center pt-1 text-[11px] text-slate-500">
-            Haven't received your activation link? 
-            <button type="button" onclick="openResendVerificationModal('scrap')" class="text-amber-800 font-bold hover:underline">
-              Resend verification email
-            </button>
-          </div>
         </div>
 
-        <!-- FORM 2: Scrap Business Owner Registration -->
-        <div id="view-scrap-signup" class="space-y-3 hidden">
-          <form id="form-scrap-signup" onsubmit="handleScrapOwnerSignUp(event)" class="space-y-3">
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label class="block text-xs font-bold text-slate-700 mb-1">Owner Full Name *</label>
-                <input type="text" required id="reg-scrap-owner" placeholder="e.g. Anand Pattar" class="w-full text-xs p-2.5 rounded-lg border border-slate-300 amazon-focus font-medium" />
-              </div>
-              <div>
-                <label class="block text-xs font-bold text-slate-700 mb-1">Scrap Business Name *</label>
-                <input type="text" required id="reg-scrap-name" placeholder="e.g. Eco Paper Recyclers" class="w-full text-xs p-2.5 rounded-lg border border-slate-300 amazon-focus font-medium" />
-              </div>
-            </div>
-
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label class="block text-xs font-bold text-slate-700 mb-1">Email Address *</label>
-                <input type="email" required id="reg-scrap-email" placeholder="owner@ecorecyclers.in" class="w-full text-xs p-2.5 rounded-lg border border-slate-300 amazon-focus font-medium" />
-              </div>
-              <div>
-                <label class="block text-xs font-bold text-slate-700 mb-1">Phone Number *</label>
-                <input type="tel" required id="reg-scrap-phone" placeholder="e.g. 9845012345" class="w-full text-xs p-2.5 rounded-lg border border-slate-300 amazon-focus font-medium font-mono" />
-              </div>
-            </div>
-
-            <div>
-              <label class="block text-xs font-bold text-slate-700 mb-1">Scrap Yard / Depot Physical Address *</label>
-              <input type="text" required id="reg-scrap-address" placeholder="e.g. Yard #4, Industrial Estate, Gokul Road" class="w-full text-xs p-2.5 rounded-lg border border-slate-300 amazon-focus font-medium" />
-            </div>
-
-            <div class="grid grid-cols-3 gap-2">
-              <div>
-                <label class="block text-[11px] font-bold text-slate-700 mb-1">State *</label>
-                <input type="text" required id="reg-scrap-state" value="Karnataka" class="w-full text-xs p-2 rounded-lg border border-slate-300 amazon-focus font-medium" />
-              </div>
-              <div>
-                <label class="block text-[11px] font-bold text-slate-700 mb-1">District *</label>
-                <input type="text" required id="reg-scrap-district" value="Dharwad" placeholder="e.g. Dharwad" class="w-full text-xs p-2 rounded-lg border border-slate-300 amazon-focus font-medium" />
-              </div>
-              <div>
-                <label class="block text-[11px] font-bold text-slate-700 mb-1">City *</label>
-                <input type="text" required id="reg-scrap-city" value="Hubli" placeholder="e.g. Hubli" class="w-full text-xs p-2 rounded-lg border border-slate-300 amazon-focus font-medium" />
-              </div>
-            </div>
-
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label class="block text-xs font-bold text-slate-700 mb-1">KSPCB / Trade Licence (Optional)</label>
-                <input type="text" id="reg-scrap-licence" placeholder="e.g. KSPCB/WPR/2026/09" class="w-full text-xs p-2.5 rounded-lg border border-slate-300 amazon-focus font-mono" />
-              </div>
-              <div>
-                <label class="block text-xs font-bold text-slate-700 mb-1">Account Password *</label>
-                <div class="relative">
-                  <input type="password" required minlength="8" id="reg-scrap-password" placeholder="Min 8 characters" class="w-full text-xs p-2.5 pr-8 rounded-lg border border-slate-300 amazon-focus font-medium" />
-                  <button type="button" onclick="togglePasswordVisibility('reg-scrap-password', this)" class="absolute inset-y-0 right-0 pr-2.5 flex items-center text-slate-400 text-xs">👁️</button>
-                </div>
-              </div>
-            </div>
-
-            <div class="bg-amber-50 border border-amber-300 p-3 rounded-xl text-xs text-amber-950 font-medium">
-              ⏳ <strong>Approval Notice:</strong> After submitting, your status will be set to <strong>PENDING</strong>. The Administrator will inspect your yard details before granting access to the Scrap Business Dashboard.
-            </div>
-
-            <button type="submit" id="btn-reg-scrap" class="w-full bg-amber-800 hover:bg-amber-900 text-white font-black py-2.5 rounded-lg text-xs shadow-md transition flex items-center justify-center gap-2">
-              <span id="scrap-reg-spinner" class="hidden animate-spin">🔄</span>
-              <span id="scrap-reg-btn-text">Submit Scrap Business Application for Admin Approval</span>
-              <span>→</span>
-            </button>
-          </form>
-
-          <div class="text-center pt-2 border-t border-slate-200 text-xs text-slate-600">
-            Already registered scrap business? 
-            <button onclick="switchScrapAuthTab('signin')" class="text-amber-800 font-bold hover:underline">
-              Sign In to Scrap Console
-            </button>
-          </div>
+        <div class="pt-2.5 border-t border-emerald-100 flex items-center justify-between text-[11px] text-slate-500 flex-shrink-0">
+          <span>🔒 Root RLS &amp; Database Verification</span>
+          <button onclick="closeModal('modal-login-admin')" class="text-slate-600 hover:text-shelf-forest font-bold">Close</button>
         </div>
-      </div>
-
-      <div class="pt-3 border-t border-slate-200 flex items-center justify-between text-[11px] text-slate-500 flex-shrink-0">
-        <span>🔒 SECOND SHELF Scrap Partner Verification</span>
-        <button onclick="closeModal('modal-login-scrap')" class="text-slate-600 hover:text-slate-900 font-bold">Close Window</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- ==================================================================== -->
-  <!-- 4. MODAL: PROTECTED ADMINISTRATOR LOGIN                              -->
-  <!-- Completely separate & isolated. STRICTLY 1 Admin. No registration.   -->
-  <!-- ==================================================================== -->
-  <div id="modal-login-admin" class="fixed inset-0 z-50 modal-backdrop hidden overflow-y-auto p-4 flex items-center justify-center">
-    <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 text-slate-900 border-2 border-rose-300 max-h-[94vh] flex flex-col transition-all">
-      <!-- Modal Header -->
-      <div class="flex items-center justify-between pb-3 border-b border-rose-100 flex-shrink-0">
-        <div class="flex items-center gap-2.5">
-          <div class="w-10 h-10 rounded-xl bg-rose-950 border border-rose-600 flex items-center justify-center text-rose-300 text-lg font-black shadow-sm">
-            🛡️
-          </div>
-          <div>
-            <div class="flex items-center gap-1.5">
-              <h3 class="text-base font-extrabold text-slate-900">Administrator Console</h3>
-              <span class="bg-rose-100 text-rose-800 text-[10px] font-black px-2 py-0.5 rounded-full border border-rose-300">Root Access</span>
-            </div>
-            <p class="text-[11px] text-rose-800 font-medium">Restricted exclusively to platform creator</p>
-          </div>
-        </div>
-        <button onclick="closeModal('modal-login-admin')" class="text-slate-400 hover:text-slate-700 text-2xl font-bold w-8 h-8 flex items-center justify-center rounded-lg hover:bg-slate-100 transition">&times;</button>
-      </div>
-
-      <div class="overflow-y-auto py-4 flex-1 pr-1 space-y-3">
-        <!-- Error & Success Alert Boxes -->
-        <div id="admin-auth-error-box" class="hidden bg-rose-50 border border-rose-300 text-rose-900 text-xs p-3 rounded-xl flex items-start gap-2">
-          <span class="text-base flex-shrink-0">⚠️</span>
-          <span id="admin-auth-error-msg" class="leading-relaxed">Access Denied: Invalid administrator credentials.</span>
-        </div>
-        <div id="admin-auth-success-box" class="hidden bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs p-3 rounded-xl flex items-start gap-2">
-          <span class="text-base flex-shrink-0">✅</span>
-          <span id="admin-auth-success-msg" class="leading-relaxed">Admin Authenticated! Opening Administration Console...</span>
-        </div>
-
-        <form id="form-admin-login" onsubmit="handleMasterAdminLogin(event)" class="space-y-3">
-          <div>
-            <label class="block text-xs font-bold text-slate-700 mb-1">Designated Administrator Email *</label>
-            <div class="relative">
-              <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400 text-sm pointer-events-none">✉️</span>
-              <input 
-                type="email" 
-                required 
-                id="admin-login-email" 
-                value="ganeshhonnalli07@gmail.com" 
-                readonly
-                class="w-full text-xs pl-9 pr-3 py-2.5 rounded-lg border border-slate-300 bg-slate-50 font-bold text-slate-900 cursor-not-allowed" 
-              />
-            </div>
-            <span class="text-[10px] text-slate-500 mt-1 block">Exactly ONE provisioned administrator account</span>
-          </div>
-
-          <div>
-            <div class="flex items-center justify-between mb-1">
-              <label class="text-xs font-bold text-slate-700">Administrator Password *</label>
-              <button type="button" onclick="openForgotPasswordModal('admin')" class="text-[11px] text-rose-700 hover:text-rose-900 hover:underline font-semibold">
-                Reset Admin Password
-              </button>
-            </div>
-            <div class="relative">
-              <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400 text-sm pointer-events-none">🔒</span>
-              <input 
-                type="password" 
-                required 
-                id="admin-login-password" 
-                placeholder="Enter your administrator password" 
-                class="w-full text-xs pl-9 pr-10 py-2.5 rounded-lg border border-slate-300 amazon-focus font-medium text-slate-900" 
-              />
-              <button 
-                type="button" 
-                onclick="togglePasswordVisibility('admin-login-password', this)" 
-                class="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-700 text-xs"
-                title="Show/Hide Password"
-              >👁️</button>
-            </div>
-          </div>
-
-          <div class="bg-rose-50 border border-rose-200 p-3 rounded-xl text-xs text-rose-950 font-medium">
-            🛡️ <strong>Security Notice:</strong> Only <code>ganeshhonnalli07@gmail.com</code> can access the Admin Dashboard. Public admin registration is permanently disabled.
-          </div>
-
-          <button 
-            type="submit" 
-            id="btn-admin-login" 
-            class="w-full bg-rose-900 hover:bg-rose-800 text-white font-black py-2.5 rounded-lg text-xs shadow-md transition flex items-center justify-center gap-2 border border-rose-700"
-          >
-            <span id="admin-login-spinner" class="hidden animate-spin">🔄</span>
-            <span id="admin-login-btn-text">Authenticate Administrator Access</span>
-            <span>→</span>
-          </button>
-        </form>
-      </div>
-
-      <div class="pt-3 border-t border-rose-100 flex items-center justify-between text-[11px] text-rose-700 flex-shrink-0">
-        <span>🔒 Root RLS & Database Verification</span>
-        <button onclick="closeModal('modal-login-admin')" class="text-slate-600 hover:text-slate-900 font-bold">Close Window</button>
       </div>
     </div>
   </div>
@@ -3605,7 +3995,7 @@
     </div>
   </div>
 
-<script src="supabase-config.js?v=1794165948831"></script>
-  <script src="app.js?v=20261129_owner_mgmt_v1"></script>
+<script src="supabase-config.js?v=20261205_oauth_v2"></script>
+  <script src="app.js?v=20261205_auth_oauth_v1"></script>
 </body>
 </html>

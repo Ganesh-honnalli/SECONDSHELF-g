@@ -99,7 +99,7 @@ function openLoginPortal(role = 'user') {
   } else if (role === 'stall' || role === 'book_stall') {
     document.getElementById('modal-login-stall')?.classList.remove('hidden');
     switchStallAuthTab('signin');
-  } else if (role === 'scrap' || role === 'raddi_owner') {
+  } else if (role === 'scrap' || role === 'raddi_owner' || role === 'scrap_owner') {
     document.getElementById('modal-login-scrap')?.classList.remove('hidden');
     switchScrapAuthTab('signin');
   } else {
@@ -114,7 +114,7 @@ function openLoginModal(role = 'user', prefillEmail = '') {
     let emailField = null;
     if (role === 'stall' || role === 'book_stall') {
       emailField = document.getElementById('stall-login-email');
-    } else if (role === 'scrap' || role === 'raddi_owner') {
+    } else if (role === 'scrap' || role === 'raddi_owner' || role === 'scrap_owner') {
       emailField = document.getElementById('scrap-login-email');
     } else {
       emailField = document.getElementById('user-login-email');
@@ -140,16 +140,16 @@ function switchUserAuthTab(tab) {
   if (succBox) succBox.classList.add('hidden');
 
   if (tab === 'signup') {
-    signinBtn?.classList.remove('bg-white', 'text-slate-900', 'shadow-sm');
+    signinBtn?.classList.remove('bg-white', 'text-shelf-forest', 'shadow-sm');
     signinBtn?.classList.add('text-slate-600');
-    signupBtn?.classList.add('bg-white', 'text-slate-900', 'shadow-sm');
+    signupBtn?.classList.add('bg-white', 'text-shelf-forest', 'shadow-sm');
     signupBtn?.classList.remove('text-slate-600');
     signinView?.classList.add('hidden');
     signupView?.classList.remove('hidden');
   } else {
-    signupBtn?.classList.remove('bg-white', 'text-slate-900', 'shadow-sm');
+    signupBtn?.classList.remove('bg-white', 'text-shelf-forest', 'shadow-sm');
     signupBtn?.classList.add('text-slate-600');
-    signinBtn?.classList.add('bg-white', 'text-slate-900', 'shadow-sm');
+    signinBtn?.classList.add('bg-white', 'text-shelf-forest', 'shadow-sm');
     signinBtn?.classList.remove('text-slate-600');
     signupView?.classList.add('hidden');
     signinView?.classList.remove('hidden');
@@ -164,21 +164,23 @@ function switchStallAuthTab(tab) {
   const signupView = document.getElementById('view-stall-signup');
   const errBox = document.getElementById('stall-auth-error-box');
   const succBox = document.getElementById('stall-auth-success-box');
+  const statusCard = document.getElementById('stall-approval-status-card');
 
   if (errBox) errBox.classList.add('hidden');
   if (succBox) succBox.classList.add('hidden');
+  if (statusCard) statusCard.classList.add('hidden');
 
   if (tab === 'signup') {
-    signinBtn?.classList.remove('bg-white', 'text-slate-900', 'shadow-sm');
+    signinBtn?.classList.remove('bg-white', 'text-shelf-forest', 'shadow-sm');
     signinBtn?.classList.add('text-slate-600');
-    signupBtn?.classList.add('bg-white', 'text-slate-900', 'shadow-sm');
+    signupBtn?.classList.add('bg-white', 'text-shelf-forest', 'shadow-sm');
     signupBtn?.classList.remove('text-slate-600');
     signinView?.classList.add('hidden');
     signupView?.classList.remove('hidden');
   } else {
-    signupBtn?.classList.remove('bg-white', 'text-slate-900', 'shadow-sm');
+    signupBtn?.classList.remove('bg-white', 'text-shelf-forest', 'shadow-sm');
     signupBtn?.classList.add('text-slate-600');
-    signinBtn?.classList.add('bg-white', 'text-slate-900', 'shadow-sm');
+    signinBtn?.classList.add('bg-white', 'text-shelf-forest', 'shadow-sm');
     signinBtn?.classList.remove('text-slate-600');
     signupView?.classList.add('hidden');
     signinView?.classList.remove('hidden');
@@ -193,24 +195,146 @@ function switchScrapAuthTab(tab) {
   const signupView = document.getElementById('view-scrap-signup');
   const errBox = document.getElementById('scrap-auth-error-box');
   const succBox = document.getElementById('scrap-auth-success-box');
+  const statusCard = document.getElementById('scrap-approval-status-card');
 
   if (errBox) errBox.classList.add('hidden');
   if (succBox) succBox.classList.add('hidden');
+  if (statusCard) statusCard.classList.add('hidden');
 
   if (tab === 'signup') {
-    signinBtn?.classList.remove('bg-white', 'text-slate-900', 'shadow-sm');
+    signinBtn?.classList.remove('bg-white', 'text-shelf-forest', 'shadow-sm');
     signinBtn?.classList.add('text-slate-600');
-    signupBtn?.classList.add('bg-white', 'text-slate-900', 'shadow-sm');
+    signupBtn?.classList.add('bg-white', 'text-shelf-forest', 'shadow-sm');
     signupBtn?.classList.remove('text-slate-600');
     signinView?.classList.add('hidden');
     signupView?.classList.remove('hidden');
   } else {
-    signupBtn?.classList.remove('bg-white', 'text-slate-900', 'shadow-sm');
+    signupBtn?.classList.remove('bg-white', 'text-shelf-forest', 'shadow-sm');
     signupBtn?.classList.add('text-slate-600');
-    signinBtn?.classList.add('bg-white', 'text-slate-900', 'shadow-sm');
+    signinBtn?.classList.add('bg-white', 'text-shelf-forest', 'shadow-sm');
     signinBtn?.classList.remove('text-slate-600');
     signupView?.classList.add('hidden');
     signinView?.classList.remove('hidden');
+  }
+}
+
+// Live Password Strength Evaluator & Confirm Match Helpers
+function evaluatePasswordStrength(password = '', prefix = 'user-reg') {
+  const bar = document.getElementById(`${prefix}-strength-bar`);
+  const label = document.getElementById(`${prefix}-strength-label`);
+  const hint = document.getElementById(`${prefix}-strength-hint`);
+  if (!bar || !label) return;
+
+  if (!password) {
+    bar.style.width = '0%';
+    bar.className = 'h-1.5 rounded-full bg-slate-300 transition-all duration-300';
+    label.textContent = 'Enter 8+ chars';
+    label.className = 'text-slate-400';
+    if (hint) hint.textContent = 'Use uppercase, numbers, and symbols for better security.';
+    return;
+  }
+
+  let score = 0;
+  if (password.length >= 8) score++;
+  if (password.length >= 12) score++;
+  if (/[A-Z]/.test(password) && /[a-z]/.test(password)) score++;
+  if (/[0-9]/.test(password)) score++;
+  if (/[^A-Za-z0-9]/.test(password)) score++;
+
+  if (password.length < 8 || score <= 1) {
+    bar.style.width = '25%';
+    bar.className = 'h-1.5 rounded-full bg-rose-500 transition-all duration-300';
+    label.textContent = password.length < 8 ? 'Too short (min 8 chars)' : 'Weak';
+    label.className = 'text-rose-600';
+    if (hint) hint.textContent = 'Add at least 8 characters including letters & numbers.';
+  } else if (score === 2) {
+    bar.style.width = '50%';
+    bar.className = 'h-1.5 rounded-full bg-amber-500 transition-all duration-300';
+    label.textContent = 'Fair';
+    label.className = 'text-amber-700';
+    if (hint) hint.textContent = 'Add uppercase letters or a symbol to strengthen.';
+  } else if (score === 3 || score === 4) {
+    bar.style.width = '78%';
+    bar.className = 'h-1.5 rounded-full bg-emerald-500 transition-all duration-300';
+    label.textContent = 'Good';
+    label.className = 'text-emerald-700';
+    if (hint) hint.textContent = 'Solid password strength.';
+  } else {
+    bar.style.width = '100%';
+    bar.className = 'h-1.5 rounded-full bg-shelf-forest transition-all duration-300';
+    label.textContent = 'Strong';
+    label.className = 'text-shelf-forest font-extrabold';
+    if (hint) hint.textContent = 'Excellent security!';
+  }
+}
+
+function checkPasswordMatch(pwdId, confirmId, hintId) {
+  const pwd = document.getElementById(pwdId)?.value || '';
+  const confirm = document.getElementById(confirmId)?.value || '';
+  const hint = document.getElementById(hintId);
+  if (!hint) return;
+
+  if (!confirm) {
+    hint.classList.add('hidden');
+    return;
+  }
+  hint.classList.remove('hidden');
+  if (pwd === confirm) {
+    hint.textContent = '✓ Passwords match';
+    hint.className = 'text-[10px] mt-1 font-semibold text-emerald-700';
+  } else {
+    hint.textContent = '✗ Passwords do not match';
+    hint.className = 'text-[10px] mt-1 font-semibold text-rose-600';
+  }
+}
+
+function renderApprovalStatusCard(portalPrefix, status, bizName = '', reason = '') {
+  const card = document.getElementById(`${portalPrefix}-approval-status-card`);
+  const title = document.getElementById(`${portalPrefix}-status-card-title`);
+  const badge = document.getElementById(`${portalPrefix}-status-card-badge`);
+  const desc = document.getElementById(`${portalPrefix}-status-card-desc`);
+  if (!card || !title || !badge || !desc) return;
+
+  const st = (status || 'pending').toLowerCase();
+  card.classList.remove('hidden', 'bg-amber-50', 'border-amber-300', 'bg-emerald-50', 'border-emerald-300', 'bg-rose-50', 'border-rose-300', 'bg-slate-50', 'border-slate-300');
+  badge.classList.remove('bg-amber-200', 'text-amber-950', 'bg-emerald-200', 'text-emerald-950', 'bg-rose-200', 'text-rose-950', 'bg-slate-200', 'text-slate-800');
+
+  title.textContent = bizName ? `${bizName} — Approval Status` : 'Partner Approval Status';
+
+  if (st === 'approved') {
+    card.classList.add('bg-emerald-50', 'border-emerald-300');
+    badge.classList.add('bg-emerald-200', 'text-emerald-950');
+    badge.textContent = 'APPROVED';
+    desc.className = 'text-xs leading-relaxed text-emerald-900';
+    desc.textContent = 'Your partner account is verified and active. Unlocking your console now.';
+  } else if (st === 'pending') {
+    card.classList.add('bg-amber-50', 'border-amber-300');
+    badge.classList.add('bg-amber-200', 'text-amber-950');
+    badge.textContent = 'PENDING ADMIN APPROVAL';
+    desc.className = 'text-xs leading-relaxed text-amber-950';
+    desc.textContent = 'Your partner registration has been received and is awaiting review by the Administrator. You will get access immediately once approved.';
+  } else if (st === 'suspended') {
+    card.classList.add('bg-amber-50', 'border-amber-300');
+    badge.classList.add('bg-amber-200', 'text-amber-950');
+    badge.textContent = 'SUSPENDED';
+    desc.className = 'text-xs leading-relaxed text-amber-950';
+    desc.textContent = reason
+      ? `Your partner account is temporarily suspended: ${reason}. Please contact support@secondshelf.in.`
+      : 'Your partner account has been temporarily suspended by the administrator. Please contact support@secondshelf.in.';
+  } else if (st === 'removed' || st === 'rejected') {
+    card.classList.add('bg-rose-50', 'border-rose-300');
+    badge.classList.add('bg-rose-200', 'text-rose-950');
+    badge.textContent = st === 'removed' ? 'REMOVED' : 'REJECTED';
+    desc.className = 'text-xs leading-relaxed text-rose-900';
+    desc.textContent = reason
+      ? `Your partner application/access was ${st}: ${reason}.`
+      : `Your partner application/access was ${st} by the administrator.`;
+  } else {
+    card.classList.add('bg-slate-50', 'border-slate-300');
+    badge.classList.add('bg-slate-200', 'text-slate-800');
+    badge.textContent = st.toUpperCase();
+    desc.className = 'text-xs leading-relaxed text-slate-700';
+    desc.textContent = 'Current status: ' + st;
   }
 }
 
@@ -1088,7 +1212,7 @@ async function handleResendVerificationSubmit(event) {
   }
 }
 
-// URL Hash / Query Callback Inspector for expired, invalid, or recovery links
+// URL Hash / Query Callback Inspector for expired, invalid, OAuth, or recovery links
 function inspectAuthRedirect() {
   const hash = window.location.hash || '';
   const search = window.location.search || '';
@@ -1097,15 +1221,35 @@ function inspectAuthRedirect() {
   const hashParams = new URLSearchParams(hash.replace(/^#/, ''));
   const searchParams = new URLSearchParams(search.replace(/^\?/, ''));
 
+  const loginPrompt = searchParams.get('login');
+  const oauthErrParam = searchParams.get('oauth_error');
   const error = hashParams.get('error') || searchParams.get('error');
   const errorCode = hashParams.get('error_code') || searchParams.get('error_code');
   const errorDesc = hashParams.get('error_description') || searchParams.get('error_description');
   const type = hashParams.get('type') || searchParams.get('type');
 
+  if (loginPrompt === 'user' && !error && !errorCode) {
+    openLoginPortal('seller');
+    if (oauthErrParam) {
+      const errBox = document.getElementById('user-auth-error-box');
+      const errMsg = document.getElementById('user-auth-error-msg');
+      if (errBox && errMsg) {
+        errMsg.textContent = oauthErrParam;
+        errBox.classList.remove('hidden');
+      }
+    }
+    try { history.replaceState(null, document.title, window.location.pathname); } catch (e) {}
+    return;
+  }
+
   if (error || errorCode) {
-    console.warn('Auth redirect error detected:', errorCode, errorDesc);
+    console.warn('Auth redirect error detected:', error, errorCode, errorDesc);
     const isRecovery = type === 'recovery' || hash.includes('type=recovery') || (errorDesc && errorDesc.toLowerCase().includes('recovery'));
-    
+    const isOAuthPending = (() => {
+      try { return localStorage.getItem('SECOND_SHELF_OAUTH_PENDING') === 'google'; } catch (e) { return false; }
+    })();
+    const isOAuthError = error === 'access_denied' || error === 'server_error' || error === 'temporarily_unavailable' || isOAuthPending;
+
     if (isRecovery) {
       showToast('Password reset link has expired or is invalid.', 'error');
       openForgotPasswordModal(state.lastForgotPasswordPortal || 'user');
@@ -1113,6 +1257,19 @@ function inspectAuthRedirect() {
       const errMsg = document.getElementById('forgot-password-error-msg');
       if (errBox && errMsg) {
         errMsg.textContent = '⚠️ Your password reset link has expired or has already been used. Please request a fresh reset link below.';
+        errBox.classList.remove('hidden');
+      }
+    } else if (isOAuthError) {
+      try { localStorage.removeItem('SECOND_SHELF_OAUTH_PENDING'); } catch (e) {}
+      const friendly = error === 'access_denied'
+        ? 'Google Sign-In was cancelled. No account changes were made.'
+        : (errorDesc ? decodeURIComponent(errorDesc.replace(/\+/g, ' ')) : 'Unable to complete Google authentication. Please try again.');
+      showToast(friendly, 'warning');
+      openLoginPortal('seller');
+      const errBox = document.getElementById('user-auth-error-box');
+      const errMsg = document.getElementById('user-auth-error-msg');
+      if (errBox && errMsg) {
+        errMsg.textContent = friendly;
         errBox.classList.remove('hidden');
       }
     } else {
@@ -1126,7 +1283,7 @@ function inspectAuthRedirect() {
 
     // Clean address bar
     try {
-      history.replaceState(null, document.title, window.location.pathname + window.location.search);
+      history.replaceState(null, document.title, window.location.pathname);
     } catch (e) {}
     return;
   }
@@ -1268,24 +1425,49 @@ function inspectAuthRedirect() {
       }
       return;
     } else {
-      // PKCE OAuth / Login code exchange (Google OAuth or other identity provider)
-      console.log('PKCE OAuth authorization code detected in URL! Exchanging code for session...');
+      // PKCE OAuth / Login code exchange (Google OAuth fallback if landing on root URL)
+      console.log('PKCE OAuth authorization code detected in URL! Checking/exchanging session...');
       showToast('Authenticating with Google...', 'info');
 
       try {
         if (!supabase) getSupabase();
-        supabase.auth.exchangeCodeForSession(code).then(async ({ data, error: cErr }) => {
-          if (cErr) {
-            console.error('OAuth code exchange error:', cErr);
-            showToast('Google Sign-In failed: ' + (cErr.message || 'Authorization failed'), 'error');
-            openLoginModal('user');
-          } else if (data?.session && data?.user) {
-            console.log('OAuth session verified for Google user:', data.user.email);
+        (async () => {
+          let sessionObj = null;
+          const { data: preSess } = await supabase.auth.getSession();
+          if (preSess?.session?.user) {
+            sessionObj = preSess.session;
+          } else {
+            const { data, error: cErr } = await supabase.auth.exchangeCodeForSession(code);
+            if (cErr) {
+              console.error('OAuth code exchange error:', cErr);
+              const friendly = (cErr.message || '').toLowerCase().includes('fetch')
+                ? 'Network connection failed while authenticating with Google. Please try again.'
+                : ('Google Sign-In failed: ' + (cErr.message || 'Authorization failed'));
+              showToast(friendly, 'error');
+              openLoginModal('user');
+              const errBox = document.getElementById('user-auth-error-box');
+              const errMsg = document.getElementById('user-auth-error-msg');
+              if (errBox && errMsg) {
+                errMsg.textContent = friendly;
+                errBox.classList.remove('hidden');
+              }
+            } else {
+              sessionObj = data?.session || null;
+            }
+          }
+
+          if (sessionObj?.user) {
+            console.log('OAuth session verified for Google user:', sessionObj.user.email);
             isPasswordRecoveryMode = false;
             try { localStorage.removeItem('SECOND_SHELF_OAUTH_PENDING'); } catch (e) {}
-            await ensureGoogleUserProfile(data.user);
-            state.currentSession = data.session;
-            await resolveUserProfile(data.user);
+            const syncRes = await ensureGoogleUserProfile(sessionObj.user);
+            if (syncRes?.is_suspended) {
+              await supabase.auth.signOut();
+              showToast('Your account is currently suspended. Contact support@secondshelf.in.', 'error');
+              return;
+            }
+            state.currentSession = sessionObj;
+            await resolveUserProfile(sessionObj.user);
             showToast(`Welcome, ${state.currentUser?.name || 'Student'}! Signed in with Google.`, 'success');
             closeModal('modal-login-user');
             showSection('dashboard');
@@ -1293,7 +1475,7 @@ function inspectAuthRedirect() {
           try {
             history.replaceState(null, document.title, window.location.pathname);
           } catch (e) {}
-        });
+        })();
       } catch (e) {
         console.error('Error exchanging OAuth code:', e);
       }
@@ -1320,7 +1502,12 @@ function inspectAuthRedirect() {
       if (session && session.user) {
         isPasswordRecoveryMode = false;
         try { localStorage.removeItem('SECOND_SHELF_OAUTH_PENDING'); } catch (e) {}
-        await ensureGoogleUserProfile(session.user);
+        const syncRes = await ensureGoogleUserProfile(session.user);
+        if (syncRes?.is_suspended) {
+          await supabase.auth.signOut();
+          showToast('Your account is currently suspended. Contact support@secondshelf.in.', 'error');
+          return;
+        }
         state.currentSession = session;
         await resolveUserProfile(session.user);
         showToast(`Welcome, ${state.currentUser?.name || 'Student'}! Signed in with Google.`, 'success');
@@ -1338,7 +1525,7 @@ function inspectAuthRedirect() {
 // GOOGLE OAUTH PROFILE SYNC & AUTHENTICATION HANDLERS
 // ====================================================================
 
-// Ensure user profile in public.profiles for Google OAuth logins
+// Ensure user profile in public.profiles for Google OAuth logins (idempotent & non-destructive)
 async function ensureGoogleUserProfile(user) {
   if (!user || !supabase) return null;
 
@@ -1349,19 +1536,26 @@ async function ensureGoogleUserProfile(user) {
       .eq('id', user.id)
       .maybeSingle();
 
+    if (pErr) {
+      console.warn('Profile lookup warning during Google sync:', pErr.message);
+    }
+
     const meta = user.user_metadata || {};
-    const fullName = meta.full_name || meta.name || user.email?.split('@')[0] || 'User';
-    const email = user.email || meta.email || '';
+    const fullName = (meta.full_name || meta.name || user.email?.split('@')[0] || 'User').trim();
+    const email = (user.email || meta.email || '').trim();
+    const avatarUrl = (meta.avatar_url || meta.picture || '').trim();
 
     let profile = existingProfile;
 
     if (!existingProfile) {
-      console.log('Creating initial profile for Google user:', email);
-      const newProfile = {
+      console.log('Creating initial normal user profile for Google account:', email);
+      const richProfile = {
         id: user.id,
         email: email,
         full_name: fullName,
         phone: meta.phone || '',
+        avatar_url: avatarUrl || null,
+        role: 'user',
         age_confirmed: true,
         is_verified: true,
         is_suspended: false
@@ -1369,52 +1563,79 @@ async function ensureGoogleUserProfile(user) {
 
       const { data: inserted, error: insErr } = await supabase
         .from('profiles')
-        .insert([newProfile])
+        .insert([richProfile])
         .select()
         .maybeSingle();
 
       if (insErr) {
-        console.warn('Profile insert fallback via upsert:', insErr);
+        // Fallback cleanly if pre-migration DB lacks avatar_url or role column
+        const coreProfile = {
+          id: user.id,
+          email: email,
+          full_name: fullName,
+          phone: meta.phone || '',
+          age_confirmed: true,
+          is_verified: true,
+          is_suspended: false
+        };
         const { data: upserted } = await supabase
           .from('profiles')
-          .upsert([newProfile], { onConflict: 'id' })
+          .upsert([coreProfile], { onConflict: 'id' })
           .select()
           .maybeSingle();
-        profile = upserted || newProfile;
+        profile = upserted || { ...coreProfile, avatar_url: avatarUrl };
       } else {
-        profile = inserted || newProfile;
+        profile = inserted || richProfile;
       }
     } else {
-      console.log('Existing profile found for Google user:', existingProfile.full_name);
-      // Non-destructive update: only fill missing full_name or email
+      console.log('Retrieved existing profile for Google user:', existingProfile.full_name);
+      // Non-destructive update: NEVER overwrite existing role, user-edited name, or phone
       const updates = {};
       if (!existingProfile.full_name && fullName) updates.full_name = fullName;
       if (!existingProfile.email && email) updates.email = email;
       if (!existingProfile.is_verified) updates.is_verified = true;
+      if ('avatar_url' in existingProfile && !existingProfile.avatar_url && avatarUrl) {
+        updates.avatar_url = avatarUrl;
+      }
 
       if (Object.keys(updates).length > 0) {
-        await supabase.from('profiles').update(updates).eq('id', user.id);
+        const { error: updErr } = await supabase.from('profiles').update(updates).eq('id', user.id);
+        if (updErr) console.warn('Non-destructive profile update warning:', updErr.message);
         profile = { ...existingProfile, ...updates };
       }
     }
 
-    // Ensure default role in public.user_roles is 'seller' (Normal User)
+    // Ensure Google OAuth assigns default 'user' role ONLY when user has no existing roles
+    // NEVER overwrite existing roles and NEVER assign stall/scrap/admin via Google OAuth
     try {
       const { data: existingRoles } = await supabase
         .from('user_roles')
-        .select('*')
+        .select('id, role, is_approved')
         .eq('user_id', user.id);
 
       if (!existingRoles || existingRoles.length === 0) {
-        console.log('Assigning default seller role to Google user:', user.id);
-        await supabase.from('user_roles').insert([{
+        console.log('Assigning default "user" role to new Google account:', user.id);
+        const { error: rErr } = await supabase.from('user_roles').insert([{
           user_id: user.id,
-          role: 'seller',
+          role: 'user',
           is_approved: true
         }]);
+
+        // Fallback to legacy 'seller' constraint if SQL migration has not yet been applied
+        if (rErr && (rErr.code === '23514' || (rErr.message || '').includes('check constraint'))) {
+          await supabase.from('user_roles').insert([{
+            user_id: user.id,
+            role: 'seller',
+            is_approved: true
+          }]);
+        }
       }
     } catch (e) {
-      // Gracefully handle if user_roles RLS prevents insert; resolveUserProfile handles default
+      // Trigger / resolveUserProfile handles default gracefully
+    }
+
+    if (profile && !profile.avatar_url && avatarUrl) {
+      profile.avatar_url = avatarUrl;
     }
 
     return profile;
@@ -1424,7 +1645,7 @@ async function ensureGoogleUserProfile(user) {
   }
 }
 
-// Google OAuth Sign-In Initiator (User Login Only)
+// Google OAuth Sign-In Initiator (Normal User Login & Registration Only)
 async function handleGoogleSignIn() {
   if (!supabase) getSupabase();
   const btn = document.getElementById('btn-google-login');
@@ -1435,6 +1656,16 @@ async function handleGoogleSignIn() {
   const errMsg = document.getElementById('user-auth-error-msg');
 
   if (errBox) errBox.classList.add('hidden');
+
+  if (!supabase) {
+    const msg = 'Authentication service is temporarily unavailable. Please check your internet connection or try refreshing.';
+    if (errBox && errMsg) {
+      errMsg.textContent = msg;
+      errBox.classList.remove('hidden');
+    }
+    showToast(msg, 'error');
+    return;
+  }
 
   try {
     if (spinner) spinner.classList.remove('hidden');
@@ -1468,14 +1699,21 @@ async function handleGoogleSignIn() {
 
     if (data?.url) {
       window.location.href = data.url;
+    } else {
+      throw new Error('Unable to generate Google authentication URL.');
     }
   } catch (err) {
     console.error('Google Sign-In Error:', err);
+    const isNetworkErr = err.name === 'AuthRetryableFetchError' || (err.message && (err.message.toLowerCase().includes('fetch') || err.message.toLowerCase().includes('network')));
+    const friendly = isNetworkErr
+      ? 'Network connection failed while reaching Google / Supabase servers. Please check your internet connection and try again.'
+      : (err.message || 'Unable to connect to Google authentication. Please try again.');
+
     if (errBox && errMsg) {
-      errMsg.innerHTML = `⚠️ <strong>Google Sign-In Failed:</strong> ${err.message || 'Unable to connect to Google authentication. Please try again.'}`;
+      errMsg.innerHTML = `⚠️ <strong>Google Sign-In Failed:</strong> ${friendly}`;
       errBox.classList.remove('hidden');
     }
-    showToast(err.message || 'Google Sign-In failed.', 'error');
+    showToast(friendly, 'error');
 
     if (spinner) spinner.classList.add('hidden');
     if (icon) icon.classList.remove('hidden');
@@ -1669,12 +1907,22 @@ async function handleNormalUserSignUp(event) {
           data: {
             full_name: name,
             phone: phone,
-            role: 'seller'
+            role: 'user',
+            age_confirmed: true
           }
         }
       });
       if (res.error) throw res.error;
       data = res.data;
+
+      if (data?.user?.identities && data.user.identities.length === 0) {
+        if (errBox && errMsg) {
+          errMsg.innerHTML = `⚠️ An account with email <strong>${email}</strong> is already registered! Please <button type="button" onclick="switchUserAuthTab('signin')" class="font-bold underline text-emerald-800 ml-1">Sign In</button> or click <button type="button" onclick="openForgotPasswordModal('user')" class="font-bold underline text-emerald-800 ml-1">Forgot Password</button>.`;
+          errBox.classList.remove('hidden');
+        }
+        showToast('Account already exists. Please sign in.', 'warning');
+        return;
+      }
     }
 
     if (data && data.user) {
@@ -1685,7 +1933,7 @@ async function handleNormalUserSignUp(event) {
           phone: phone,
           email: email,
           age_confirmed: true,
-          is_verified: true
+          is_verified: Boolean(data.user.email_confirmed_at)
         }]);
         await syncUserRole(data.user.id, 'seller', true);
       } catch (e) {}
@@ -1744,10 +1992,19 @@ async function handleBookStallLogin(event) {
 
   if (errBox) errBox.classList.add('hidden');
   if (succBox) succBox.classList.add('hidden');
+  document.getElementById('stall-approval-status-card')?.classList.add('hidden');
 
   if (!email || !password) {
     if (errBox && errMsg) {
       errMsg.textContent = 'Please enter bookstore email and password.';
+      errBox.classList.remove('hidden');
+    }
+    return;
+  }
+
+  if (email.toLowerCase() === MASTER_ADMIN_EMAIL.toLowerCase()) {
+    if (errBox && errMsg) {
+      errMsg.innerHTML = '🛡️ This is the Administrator account. Please use the dedicated <strong>Admin</strong> portal tab above to sign in.';
       errBox.classList.remove('hidden');
     }
     return;
@@ -1759,37 +2016,11 @@ async function handleBookStallLogin(event) {
 
   try {
     const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-    if (error) {
-      if (email.toLowerCase() === MASTER_ADMIN_EMAIL.toLowerCase()) {
-        throw new Error('Invalid credentials for ' + email + '. Note: This is the Administrator account. Please enter your Administrator password or click "Admin Login" in the header.');
-      }
-      throw error;
-    }
+    if (error) throw error;
 
-    // If Master Administrator signs in here, seamlessly open the Admin Dashboard
-    if (data.user.email.toLowerCase() !== MASTER_ADMIN_EMAIL.toLowerCase() && !data.user.email_confirmed_at) {
+    if (!data.user.email_confirmed_at) {
       await supabase.auth.signOut();
       throw new Error('Email not confirmed: Your email is not verified yet. Please check your inbox for the activation link.');
-    }
-
-    if (data.user.email.toLowerCase() === MASTER_ADMIN_EMAIL.toLowerCase()) {
-      if (succBox && succMsg) {
-        succMsg.textContent = 'Administrator account verified! Opening Administrator Console...';
-        succBox.classList.remove('hidden');
-      }
-      await resolveUserProfile(data.user);
-      state.currentUser.role = 'admin';
-      setTimeout(() => {
-        closeModal('modal-login-stall');
-        if (spinner) spinner.classList.add('hidden');
-        if (btnText) btnText.textContent = 'Sign In to Book Stall Dashboard';
-        if (submitBtn) submitBtn.disabled = false;
-        showSection('dashboard');
-        renderCurrentDashboard();
-        setAdminTab('approvals');
-        showToast('Welcome, Administrator Ganesh Honnalli', 'success');
-      }, 600);
-      return;
     }
 
     // Check approval status in book_stalls
@@ -1824,17 +2055,34 @@ async function handleBookStallLogin(event) {
 
     if (!stall) {
       await supabase.auth.signOut();
-      throw new Error('Account Mismatch: No bookstore registration found for ' + email + '. Please register as a Book Stall Owner or sign in with your registered stall email.');
+      throw new Error('Account Mismatch: No bookstore registration found for ' + email + '. Please register as a Book Stall Owner or sign in via the Normal User portal.');
     }
 
-    if (stall.approval_status === 'pending') {
+    const status = (stall.approval_status || 'pending').toLowerCase();
+    renderApprovalStatusCard('stall', status, stall.stall_name, stall.suspension_reason || stall.removal_reason || '');
+
+    if (status === 'pending') {
       await supabase.auth.signOut();
-      throw new Error('Your Book Stall Owner application has been submitted successfully. Please wait for administrator approval.');
+      throw new Error('Your Book Stall Owner application is awaiting Administrator approval.');
     }
 
-    if (stall.approval_status === 'rejected') {
+    if (status === 'suspended') {
       await supabase.auth.signOut();
-      throw new Error('Application Rejected: Your Book Stall Owner application was reviewed and rejected by the Administrator.');
+      throw new Error(stall.suspension_reason
+        ? `Account Suspended: ${stall.suspension_reason}`
+        : 'Account Suspended: Your book stall account has been temporarily suspended by Administration.');
+    }
+
+    if (status === 'removed' || status === 'rejected') {
+      await supabase.auth.signOut();
+      throw new Error(status === 'removed'
+        ? `Partner Access Removed${stall.removal_reason ? ': ' + stall.removal_reason : '.'}`
+        : 'Application Rejected: Your Book Stall Owner application was reviewed and rejected by the Administrator.');
+    }
+
+    if (status !== 'approved') {
+      await supabase.auth.signOut();
+      throw new Error(`Your bookstore account status (${status}) does not permit console access.`);
     }
 
     if (remember) localStorage.setItem('SECOND_SHELF_REMEMBER_STALL_EMAIL', email);
@@ -1852,10 +2100,11 @@ async function handleBookStallLogin(event) {
       if (btnText) btnText.textContent = 'Sign In to Book Stall Dashboard';
       if (submitBtn) submitBtn.disabled = false;
 
-      state.currentUser.role = 'book_stall';
-      showSection('dashboard');
-      renderCurrentDashboard();
-      promptPostLoginLocation();
+      if (state.currentUser?.role === 'book_stall') {
+        showSection('dashboard');
+        renderCurrentDashboard();
+        promptPostLoginLocation();
+      }
     }, 600);
 
   } catch (err) {
@@ -1865,7 +2114,7 @@ async function handleBookStallLogin(event) {
     if (errBox && errMsg) {
       const msg = (err.message || '').toLowerCase();
       if (msg.includes('email not confirmed')) {
-        errMsg.innerHTML = '⚠️ Your email is not verified yet. Please check your inbox (and spam folder) for the activation link, or <button type="button" onclick="openResendVerificationModal(\'stall\')" class="font-bold underline text-blue-800 ml-1">Resend verification email</button>.';
+        errMsg.innerHTML = '⚠️ Your email is not verified yet. Please check your inbox (and spam folder) for the activation link, or <button type="button" onclick="openResendVerificationModal(\'stall\')" class="font-bold underline text-emerald-800 ml-1">Resend verification email</button>.';
       } else {
         errMsg.textContent = formatAuthErrorMessage(err, 'login');
       }
@@ -1898,6 +2147,7 @@ async function handleBookStallSignUp(event) {
   const city = document.getElementById('reg-stall-city')?.value?.trim() || 'Hubli';
   const licence = document.getElementById('reg-stall-licence')?.value?.trim() || 'Pending';
   const password = document.getElementById('reg-stall-password')?.value;
+  const confirmPassword = document.getElementById('reg-stall-password-confirm')?.value;
 
   const errBox = document.getElementById('stall-auth-error-box');
   const errMsg = document.getElementById('stall-auth-error-msg');
@@ -1909,6 +2159,7 @@ async function handleBookStallSignUp(event) {
 
   if (errBox) errBox.classList.add('hidden');
   if (succBox) succBox.classList.add('hidden');
+  document.getElementById('stall-approval-status-card')?.classList.add('hidden');
 
   if (!ownerName || !stallName || !email || !phone || !address || !city || !password) {
     if (errBox && errMsg) {
@@ -1921,6 +2172,14 @@ async function handleBookStallSignUp(event) {
   if (password.length < 8) {
     if (errBox && errMsg) {
       errMsg.textContent = 'Password must be at least 8 characters long.';
+      errBox.classList.remove('hidden');
+    }
+    return;
+  }
+
+  if (confirmPassword !== undefined && password !== confirmPassword) {
+    if (errBox && errMsg) {
+      errMsg.textContent = 'Passwords do not match. Please verify both password fields.';
       errBox.classList.remove('hidden');
     }
     return;
@@ -2107,10 +2366,19 @@ async function handleScrapOwnerLogin(event) {
 
   if (errBox) errBox.classList.add('hidden');
   if (succBox) succBox.classList.add('hidden');
+  document.getElementById('scrap-approval-status-card')?.classList.add('hidden');
 
   if (!email || !password) {
     if (errBox && errMsg) {
       errMsg.textContent = 'Please enter scrap business email and password.';
+      errBox.classList.remove('hidden');
+    }
+    return;
+  }
+
+  if (email.toLowerCase() === MASTER_ADMIN_EMAIL.toLowerCase()) {
+    if (errBox && errMsg) {
+      errMsg.innerHTML = '🛡️ This is the Administrator account. Please use the dedicated <strong>Admin</strong> portal tab above to sign in.';
       errBox.classList.remove('hidden');
     }
     return;
@@ -2122,36 +2390,11 @@ async function handleScrapOwnerLogin(event) {
 
   try {
     const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-    if (error) {
-      if (email.toLowerCase() === MASTER_ADMIN_EMAIL.toLowerCase()) {
-        throw new Error('Invalid credentials for ' + email + '. Note: This is the Administrator account. Please enter your Administrator password or click "Admin Login" in the header.');
-      }
-      throw error;
-    }
+    if (error) throw error;
 
-    if (data.user.email.toLowerCase() !== MASTER_ADMIN_EMAIL.toLowerCase() && !data.user.email_confirmed_at) {
+    if (!data.user.email_confirmed_at) {
       await supabase.auth.signOut();
       throw new Error('Email not confirmed: Your email is not verified yet. Please check your inbox for the activation link.');
-    }
-
-    if (data.user.email.toLowerCase() === MASTER_ADMIN_EMAIL.toLowerCase()) {
-      if (succBox && succMsg) {
-        succMsg.textContent = 'Administrator account verified! Opening Administrator Console...';
-        succBox.classList.remove('hidden');
-      }
-      await resolveUserProfile(data.user);
-      state.currentUser.role = 'admin';
-      setTimeout(() => {
-        closeModal('modal-login-scrap');
-        if (spinner) spinner.classList.add('hidden');
-        if (btnText) btnText.textContent = 'Sign In to Scrap Business Dashboard';
-        if (submitBtn) submitBtn.disabled = false;
-        showSection('dashboard');
-        renderCurrentDashboard();
-        setAdminTab('approvals');
-        showToast('Welcome, Administrator Ganesh Honnalli', 'success');
-      }, 600);
-      return;
     }
 
     // Check approval status in scrap_owners
@@ -2186,17 +2429,34 @@ async function handleScrapOwnerLogin(event) {
 
     if (!scrap) {
       await supabase.auth.signOut();
-      throw new Error('Account Mismatch: No scrap business registration found for ' + email + '. Please register as a Scrap Business Owner or sign in with your registered scrap email.');
+      throw new Error('Account Mismatch: No scrap business registration found for ' + email + '. Please register as a Scrap Business Owner or sign in via the Normal User portal.');
     }
 
-    if (scrap.approval_status === 'pending') {
+    const status = (scrap.approval_status || 'pending').toLowerCase();
+    renderApprovalStatusCard('scrap', status, scrap.business_name, scrap.suspension_reason || scrap.removal_reason || '');
+
+    if (status === 'pending') {
       await supabase.auth.signOut();
-      throw new Error('Your Scrap Business Owner application has been submitted successfully. Please wait for administrator approval.');
+      throw new Error('Your Scrap Business Owner application is awaiting Administrator approval.');
     }
 
-    if (scrap.approval_status === 'rejected') {
+    if (status === 'suspended') {
       await supabase.auth.signOut();
-      throw new Error('Application Rejected: Your Scrap Business application was reviewed and rejected by the Administrator.');
+      throw new Error(scrap.suspension_reason
+        ? `Account Suspended: ${scrap.suspension_reason}`
+        : 'Account Suspended: Your scrap business account has been temporarily suspended by Administration.');
+    }
+
+    if (status === 'removed' || status === 'rejected') {
+      await supabase.auth.signOut();
+      throw new Error(status === 'removed'
+        ? `Partner Access Removed${scrap.removal_reason ? ': ' + scrap.removal_reason : '.'}`
+        : 'Application Rejected: Your Scrap Business application was reviewed and rejected by the Administrator.');
+    }
+
+    if (status !== 'approved') {
+      await supabase.auth.signOut();
+      throw new Error(`Your scrap depot account status (${status}) does not permit console access.`);
     }
 
     if (remember) localStorage.setItem('SECOND_SHELF_REMEMBER_SCRAP_EMAIL', email);
@@ -2214,10 +2474,11 @@ async function handleScrapOwnerLogin(event) {
       if (btnText) btnText.textContent = 'Sign In to Scrap Business Dashboard';
       if (submitBtn) submitBtn.disabled = false;
 
-      state.currentUser.role = 'raddi_owner';
-      showSection('dashboard');
-      renderCurrentDashboard();
-      promptPostLoginLocation();
+      if (state.currentUser?.role === 'raddi_owner') {
+        showSection('dashboard');
+        renderCurrentDashboard();
+        promptPostLoginLocation();
+      }
     }, 600);
 
   } catch (err) {
@@ -2227,9 +2488,9 @@ async function handleScrapOwnerLogin(event) {
     if (errBox && errMsg) {
       const msg = (err.message || '').toLowerCase();
       if (msg.includes('email not confirmed')) {
-        errMsg.innerHTML = '⚠️ Your email is not verified yet. Please check your inbox (and spam folder) for the activation link, or <button type="button" onclick="openResendVerificationModal(\'scrap\')" class="font-bold underline text-amber-900 ml-1">Resend verification email</button>.';
+        errMsg.innerHTML = '⚠️ Your email is not verified yet. Please check your inbox (and spam folder) for the activation link, or <button type="button" onclick="openResendVerificationModal(\'scrap\')" class="font-bold underline text-emerald-800 ml-1">Resend verification email</button>.';
       } else {
-        errMsg.textContent = formatAuthErrorMessage(err);
+        errMsg.textContent = formatAuthErrorMessage(err, 'login');
       }
       errBox.classList.remove('hidden');
     }
@@ -2260,6 +2521,7 @@ async function handleScrapOwnerSignUp(event) {
   const city = document.getElementById('reg-scrap-city')?.value?.trim() || 'Hubli';
   const licence = document.getElementById('reg-scrap-licence')?.value?.trim() || 'Pending';
   const password = document.getElementById('reg-scrap-password')?.value;
+  const confirmPassword = document.getElementById('reg-scrap-password-confirm')?.value;
 
   const errBox = document.getElementById('scrap-auth-error-box');
   const errMsg = document.getElementById('scrap-auth-error-msg');
@@ -2271,6 +2533,7 @@ async function handleScrapOwnerSignUp(event) {
 
   if (errBox) errBox.classList.add('hidden');
   if (succBox) succBox.classList.add('hidden');
+  document.getElementById('scrap-approval-status-card')?.classList.add('hidden');
 
   if (!ownerName || !bizName || !email || !phone || !address || !city || !password) {
     if (errBox && errMsg) {
@@ -2283,6 +2546,14 @@ async function handleScrapOwnerSignUp(event) {
   if (password.length < 8) {
     if (errBox && errMsg) {
       errMsg.textContent = 'Password must be at least 8 characters long.';
+      errBox.classList.remove('hidden');
+    }
+    return;
+  }
+
+  if (confirmPassword !== undefined && password !== confirmPassword) {
+    if (errBox && errMsg) {
+      errMsg.textContent = 'Passwords do not match. Please verify both password fields.';
       errBox.classList.remove('hidden');
     }
     return;
@@ -4072,11 +4343,21 @@ async function resolveUserProfile(user) {
 
     let primaryRole = 'seller';
 
-    // Strict single master admin verification
+    // Record user account status
     if (user.email === MASTER_ADMIN_EMAIL) {
       primaryRole = 'admin';
       state.currentAccountStatus = 'active';
     } else {
+      if (profile?.is_suspended) {
+        state.currentAccountStatus = 'suspended';
+        await supabase.auth.signOut();
+        state.currentUser = null;
+        state.currentSession = null;
+        updateUserRoleUI();
+        showToast('Your account has been suspended by the platform administrator.', 'error');
+        return;
+      }
+
       // Check business approval status directly in database
       let stallRecord = null;
       let scrapRecord = null;
@@ -4091,22 +4372,24 @@ async function resolveUserProfile(user) {
       } catch (e) {}
 
       // If partner is suspended or removed, strictly deny partner console access
-      const isStallApproved = stallRecord && (stallRecord.approval_status === 'approved');
-      const isScrapApproved = scrapRecord && (scrapRecord.approval_status === 'approved');
+      const isStallApproved = Boolean(stallRecord && stallRecord.approval_status === 'approved');
+      const isScrapApproved = Boolean(scrapRecord && scrapRecord.approval_status === 'approved');
 
       const approvedRole = (roles || []).find(r => r.is_approved === true && (
         (r.role === 'book_stall' && isStallApproved) || 
-        (r.role === 'raddi_owner' && isScrapApproved)
+        ((r.role === 'raddi_owner' || r.role === 'scrap_owner') && isScrapApproved)
       ));
 
+      const normalUserRole = (roles || []).find(r => r.role === 'user' || r.role === 'seller')?.role || 'user';
+
       if (approvedRole) {
-        primaryRole = approvedRole.role;
+        primaryRole = approvedRole.role === 'scrap_owner' ? 'raddi_owner' : approvedRole.role;
       } else if (isStallApproved) {
         primaryRole = 'book_stall';
       } else if (isScrapApproved) {
         primaryRole = 'raddi_owner';
       } else {
-        primaryRole = 'seller';
+        primaryRole = normalUserRole;
       }
 
       // Record account status for UI alerts
@@ -4119,14 +4402,19 @@ async function resolveUserProfile(user) {
       }
     }
 
+    const avatarUrl = profile?.avatar_url || user.user_metadata?.avatar_url || user.user_metadata?.picture || '';
+    const isGoogleUser = user.app_metadata?.provider === 'google' || (user.app_metadata?.providers || []).includes('google');
+
     state.currentUser = {
       id: user.id,
       email: user.email,
-      name: profile?.full_name || user.user_metadata?.full_name || user.email.split('@')[0],
-      phone: profile?.phone || user.user_metadata?.phone || '+91 98450 00000',
+      name: profile?.full_name || user.user_metadata?.full_name || user.user_metadata?.name || user.email.split('@')[0],
+      phone: profile?.phone || user.user_metadata?.phone || '',
+      avatar_url: avatarUrl,
+      provider: isGoogleUser ? 'google' : 'email',
       role: primaryRole,
-      is_verified: !!user.email_confirmed_at,
-      age_confirmed: profile?.age_confirmed || true,
+      is_verified: Boolean(user.email_confirmed_at || user.confirmed_at || isGoogleUser || profile?.is_verified),
+      age_confirmed: profile?.age_confirmed ?? true,
       roles: roles || []
     };
 
@@ -6558,6 +6846,12 @@ if (typeof window !== 'undefined') {
   window.suspendBusiness = suspendBusiness;
   window.reactivateBusiness = reactivateBusiness;
   window.removeBusiness = removeBusiness;
+
+  // Auth Portal helpers
+  window.evaluatePasswordStrength = evaluatePasswordStrength;
+  window.checkPasswordMatch = checkPasswordMatch;
+  window.renderApprovalStatusCard = renderApprovalStatusCard;
+  window.handleGoogleSignIn = handleGoogleSignIn;
 }
 
 // ====================================================================
@@ -6763,20 +7057,48 @@ function openResetPasswordModal() {
 // ====================================================================
 
 function switchToBusinessRole(role) {
-  if (state.currentUser) {
-    state.currentUser.role = role;
-    updateUserRoleUI();
-    renderCurrentDashboard();
-    showToast('Switched to ' + getRoleTitle(role) + ' console.', 'info');
+  if (!state.currentUser) return;
+
+  // Enforce strict authorization before allowing role switch
+  if (role === 'admin') {
+    if (state.currentUser.email !== MASTER_ADMIN_EMAIL) {
+      showToast('Access Denied: Unauthorized administrator role switch blocked.', 'error');
+      return;
+    }
+  } else if (role === 'book_stall') {
+    const approvedStall = (state.bookStalls || []).find(
+      s => s.user_id === state.currentUser.id && s.approval_status === 'approved'
+    );
+    if (!approvedStall) {
+      showToast('Access Denied: Your Book Stall account is not approved.', 'error');
+      return;
+    }
+  } else if (role === 'raddi_owner' || role === 'scrap_owner') {
+    const approvedScrap = (state.scrapOwners || []).find(
+      r => r.user_id === state.currentUser.id && r.approval_status === 'approved'
+    );
+    if (!approvedScrap) {
+      showToast('Access Denied: Your Scrap Business account is not approved.', 'error');
+      return;
+    }
+    role = 'raddi_owner';
+  } else if (role !== 'user' && role !== 'seller') {
+    showToast('Invalid role transition blocked.', 'error');
+    return;
   }
+
+  state.currentUser.role = role;
+  updateUserRoleUI();
+  renderCurrentDashboard();
+  showToast('Switched to ' + getRoleTitle(role) + ' console.', 'info');
 }
 
 function switchToSellerRole() {
   if (state.currentUser) {
-    state.currentUser.role = 'seller';
+    state.currentUser.role = 'user';
     updateUserRoleUI();
     renderCurrentDashboard();
-    showToast('Switched to User / Seller dashboard.', 'info');
+    showToast('Switched to Normal User dashboard.', 'info');
   }
 }
 
@@ -6785,15 +7107,26 @@ function renderCurrentDashboard() {
   if (!container || !state.currentUser) return;
 
   switch (state.currentUser.role) {
-    case 'seller': renderSellerDashboard(container); break;
-    case 'book_stall': renderStallDashboard(container); break;
-    case 'raddi_owner': renderRaddiOwnerDashboard(container); break;
-    case 'admin': renderAdminDashboard(container); break;
-    default: renderSellerDashboard(container);
+    case 'user':
+    case 'seller':
+      renderSellerDashboard(container);
+      break;
+    case 'book_stall':
+      renderStallDashboard(container);
+      break;
+    case 'raddi_owner':
+    case 'scrap_owner':
+      renderRaddiOwnerDashboard(container);
+      break;
+    case 'admin':
+      renderAdminDashboard(container);
+      break;
+    default:
+      renderSellerDashboard(container);
   }
 }
 
-// 1. SELLER DASHBOARD (Students & General Public)
+// 1. NORMAL USER / SELLER DASHBOARD (Students & General Public)
 function renderSellerDashboard(container) {
   const myBooks = (state.bookRequests || []).filter(r => r.user_id === state.currentUser.id);
   const myRaddi = (state.wasteRequests || []).filter(r => r.user_id === state.currentUser.id);
@@ -6806,22 +7139,27 @@ function renderSellerDashboard(container) {
   const myStallApp = (state.bookStalls || []).find(s => s.user_id === state.currentUser.id);
   const myScrapApp = (state.scrapOwners || []).find(s => s.user_id === state.currentUser.id);
 
+  const initials = (state.currentUser.name || 'US').slice(0, 2).toUpperCase();
+  const avatarHtml = state.currentUser.avatar_url
+    ? `<img src="${state.currentUser.avatar_url}" alt="${state.currentUser.name}" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';" class="w-12 h-12 rounded-full object-cover border-2 border-emerald-400 shadow-sm" /><div style="display:none;" class="w-12 h-12 rounded-full bg-emerald-100 text-emerald-800 font-black items-center justify-center text-lg shadow-inner">${initials}</div>`
+    : `<div class="w-12 h-12 rounded-full bg-emerald-100 text-emerald-800 font-black flex items-center justify-center text-lg shadow-inner">${initials}</div>`;
+
   container.innerHTML = `
     <div class="space-y-6">
       <!-- Profile & Greeting Header -->
       <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div class="flex items-center gap-3">
-            <div class="w-12 h-12 rounded-full bg-emerald-100 text-emerald-800 font-black flex items-center justify-center text-lg shadow-inner">
-              ${state.currentUser.name.slice(0, 2).toUpperCase()}
-            </div>
+            ${avatarHtml}
             <div>
-              <div class="flex items-center gap-2">
+              <div class="flex flex-wrap items-center gap-2">
                 <h2 class="text-xl font-bold text-slate-900">${state.currentUser.name}</h2>
-                <span class="bg-emerald-100 text-emerald-800 text-[10px] font-bold px-2 py-0.5 rounded-full border border-emerald-300">Email Verified ✅</span>
+                <span class="bg-emerald-100 text-emerald-800 text-[10px] font-bold px-2 py-0.5 rounded-full border border-emerald-300">
+                  ${state.currentUser.provider === 'google' ? 'Google Verified ✅' : 'Email Verified ✅'}
+                </span>
                 <span class="bg-amber-100 text-amber-900 text-[10px] font-bold px-2 py-0.5 rounded-full border border-amber-300">18+ Confirmed</span>
               </div>
-              <p class="text-xs text-slate-500 mt-0.5">${state.currentUser.email} • ${state.currentUser.phone}</p>
+              <p class="text-xs text-slate-500 mt-0.5">${state.currentUser.email}${state.currentUser.phone ? ' • ' + state.currentUser.phone : ''}</p>
             </div>
           </div>
           <div class="flex flex-wrap gap-2">
@@ -9918,6 +10256,7 @@ function showSection(sectionId) {
       return;
     }
     document.getElementById('section-dashboard')?.classList.remove('hidden');
+    renderCurrentDashboard();
   }
   if (sectionId === 'used-books-page') {
     document.getElementById('section-used-books-page')?.classList.remove('hidden');
@@ -9933,11 +10272,18 @@ function showSection(sectionId) {
 
 function getRoleTitle(role) {
   switch (role) {
-    case 'seller': return 'User / Book Seller';
-    case 'book_stall': return 'Book Stall Owner';
-    case 'raddi_owner': return 'Recycle Scrap Owner';
-    case 'admin': return 'Administrator';
-    default: return role || 'Guest';
+    case 'user':
+    case 'seller':
+      return 'Normal User / Seller';
+    case 'book_stall':
+      return 'Book Stall Owner';
+    case 'raddi_owner':
+    case 'scrap_owner':
+      return 'Recycle Scrap Owner';
+    case 'admin':
+      return 'Administrator';
+    default:
+      return role || 'Guest';
   }
 }
 
@@ -9996,11 +10342,12 @@ function updateUserRoleUI() {
   const authNavBtn = document.getElementById('auth-nav-btn');
 
   // Hero horizontal login buttons highlighting
+  const normalizedRole = user?.role === 'user' ? 'seller' : (user?.role === 'scrap_owner' ? 'raddi_owner' : user?.role);
   const portals = ['seller', 'book_stall', 'raddi_owner', 'admin'];
   portals.forEach(r => {
     const heroBtn = document.getElementById(`hero-portal-${r}`);
     if (heroBtn) {
-      if (user && r === user.role) {
+      if (user && r === normalizedRole) {
         heroBtn.classList.add('ring-2', 'ring-amber-300');
       } else {
         heroBtn.classList.remove('ring-2', 'ring-amber-300');
@@ -10021,7 +10368,13 @@ function updateUserRoleUI() {
   } else {
     if (greeting) greeting.textContent = 'Hi, ' + user.name.split(' ')[0];
     if (badge) badge.textContent = getRoleTitle(user.role).split('/')[0].trim();
-    if (roleIcon) roleIcon.textContent = user.role === 'admin' ? '🛡️' : user.role === 'book_stall' ? '🏬' : user.role === 'raddi_owner' ? '♻️' : '👤';
+    if (roleIcon) {
+      if ((user.role === 'user' || user.role === 'seller') && user.avatar_url) {
+        roleIcon.innerHTML = `<img src="${user.avatar_url}" alt="${user.name}" class="w-5 h-5 rounded-full object-cover border border-emerald-300 inline-block" onerror="this.parentElement.textContent='👤'" />`;
+      } else {
+        roleIcon.textContent = user.role === 'admin' ? '🛡️' : user.role === 'book_stall' ? '🏬' : (user.role === 'raddi_owner' || user.role === 'scrap_owner') ? '♻️' : '👤';
+      }
+    }
     if (authNavBtn) authNavBtn.textContent = 'Sign Out';
     if (sessionBanner) {
       sessionBanner.classList.remove('hidden');

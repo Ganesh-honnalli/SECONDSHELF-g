@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Authenticating with Google - SECOND SHELF</title>
-  <meta name="description" content="Completing secure Google sign-in for SECOND SHELF textbook & scrap marketplace.">
+  <title>Google Sign-In Verification - SECOND SHELF</title>
+  <meta name="description" content="Completing secure Google authentication for SECOND SHELF textbook & recycling marketplace.">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%231b4332'><path d='M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1-2.5-2.5Z'/><path d='M6 2v20'/></svg>">
-  
+
   <!-- Tailwind CSS CDN -->
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
@@ -19,81 +19,101 @@
               navy: '#131921',
               forest: '#1b4332',
               emerald: '#2d6a4f',
+              mint: '#ecfdf5',
               lightgreen: '#d8f3dc',
-              cream: '#fdfbf7',
-              gold: '#f59e0b',
-              goldhover: '#d97706'
+              cream: '#f7fbf8',
+              gold: '#f59e0b'
             }
           },
           fontFamily: {
-            sans: ['Inter', 'system-ui', '-apple-system', 'Segoe UI', 'Roboto', 'sans-serif'],
+            sans: ['Inter', 'system-ui', '-apple-system', 'Segoe UI', 'Roboto', 'sans-serif']
           }
         }
       }
     };
   </script>
-  
+  <style>
+    @keyframes fadeSlideUp {
+      from { opacity: 0; transform: translateY(10px) scale(0.98); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .animate-card { animation: fadeSlideUp 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+  </style>
+
   <!-- Supabase JS CDN (Official v2) -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="../../supabase-config.js?v=20261123_oauth"></script>
+  <script src="../../supabase-config.js?v=20261205_oauth_v2"></script>
 </head>
-<body class="bg-slate-50 text-slate-900 min-h-screen flex flex-col font-sans antialiased selection:bg-amber-100 selection:text-amber-900">
+<body class="bg-gradient-to-br from-emerald-50 via-white to-green-50 text-slate-900 min-h-screen flex flex-col font-sans antialiased">
 
   <!-- Header -->
-  <header class="bg-shelf-navy text-white border-b-2 border-amber-400 py-3.5 px-6 shadow-md">
+  <header class="bg-shelf-dark text-white border-b border-emerald-800 py-3.5 px-6 shadow-md">
     <div class="max-w-4xl mx-auto flex items-center justify-between">
-      <div class="flex items-center gap-3">
-        <div class="w-9 h-9 rounded-xl bg-shelf-forest border border-amber-400 flex items-center justify-center font-black text-amber-300 text-lg shadow-inner">
-          📚
+      <a href="../../" class="flex items-center gap-2.5 group">
+        <div class="w-9 h-9 rounded-xl bg-emerald-900 border border-emerald-500/60 flex items-center justify-center shadow-inner">
+          <svg class="w-5 h-5 text-emerald-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1-2.5-2.5Z"/>
+            <path d="M6 2v20"/>
+            <path d="M10 8c2 0 4 1.5 4 4-2 0-4-1.5-4-4Z" fill="currentColor" opacity="0.35"/>
+          </svg>
         </div>
         <div>
-          <span class="text-lg font-black tracking-wider text-white">SECOND SHELF</span>
-          <span class="text-[10px] block text-amber-300 font-bold uppercase tracking-wider">Karnataka College Marketplace</span>
+          <span class="text-base font-black tracking-wider text-white">SECOND <span class="text-emerald-400">SHELF</span></span>
+          <span class="text-[10px] block text-emerald-200/80 font-semibold tracking-wide">Sustainable Book &amp; Paper Marketplace</span>
         </div>
-      </div>
-      <a href="../../" class="text-xs text-slate-300 hover:text-white font-semibold transition">← Back to Marketplace</a>
+      </a>
+      <a href="../../" class="text-xs text-emerald-200 hover:text-white font-semibold transition flex items-center gap-1">
+        <span>←</span> <span>Back to Marketplace</span>
+      </a>
     </div>
   </header>
 
   <!-- Main Content -->
   <main class="flex-1 flex items-center justify-center p-4">
-    <div class="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-md w-full p-8 text-center space-y-6">
-      
+    <div class="bg-white rounded-2xl shadow-xl border border-emerald-100 max-w-md w-full p-8 text-center space-y-6 animate-card">
+
       <!-- Processing State -->
       <div id="state-processing" class="space-y-4">
-        <div class="w-16 h-16 mx-auto rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-center relative shadow-sm">
+        <div class="w-16 h-16 mx-auto rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center relative shadow-sm">
           <svg class="w-8 h-8 animate-pulse" viewBox="0 0 24 24">
             <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
             <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
             <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"/>
             <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"/>
           </svg>
-          <div class="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-emerald-600 text-white text-xs flex items-center justify-center animate-spin">
-            🔄
+          <div class="absolute -bottom-1.5 -right-1.5 w-6 h-6 rounded-full bg-shelf-forest text-white text-xs flex items-center justify-center animate-spin border-2 border-white shadow">
+            ↻
           </div>
         </div>
 
         <div>
-          <h2 id="status-title" class="text-lg font-black text-slate-900">Verifying Google Sign-In...</h2>
-          <p id="status-desc" class="text-xs text-slate-500 mt-1 leading-relaxed">
-            Please wait while we verify your Google credentials and prepare your Student/Seller Dashboard.
+          <h2 id="status-title" class="text-lg font-extrabold text-slate-900">Completing Google Sign-In...</h2>
+          <p id="status-desc" class="text-xs text-slate-500 mt-1.5 leading-relaxed">
+            Verifying your Google account and synchronizing your SECOND SHELF profile.
           </p>
         </div>
 
-        <div class="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
-          <div class="bg-amber-500 h-1.5 rounded-full w-2/3 animate-pulse"></div>
+        <div class="w-full bg-emerald-50 rounded-full h-2 overflow-hidden border border-emerald-100">
+          <div class="bg-gradient-to-r from-shelf-forest to-emerald-500 h-2 rounded-full w-2/3 animate-pulse"></div>
         </div>
       </div>
 
       <!-- Success State -->
       <div id="state-success" class="space-y-4 hidden">
-        <div class="w-16 h-16 mx-auto rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-3xl shadow-sm">
-          ✅
+        <div class="flex items-center justify-center">
+          <img id="success-user-avatar" src="" alt="Profile" class="hidden w-16 h-16 rounded-full border-2 border-emerald-500 shadow-md object-cover" />
+          <div id="success-user-icon" class="w-16 h-16 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-3xl shadow-sm">
+            ✅
+          </div>
         </div>
         <div>
-          <h2 class="text-lg font-black text-slate-900">Authentication Successful!</h2>
+          <span id="success-account-badge" class="inline-block bg-emerald-100 text-emerald-800 text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full border border-emerald-200 mb-2">
+            Verified Normal User
+          </span>
+          <h2 class="text-lg font-extrabold text-slate-900">Signed In Successfully!</h2>
           <p id="success-user-name" class="text-xs font-bold text-emerald-800 mt-1"></p>
-          <p class="text-xs text-slate-500 mt-0.5">Redirecting to your User Dashboard now...</p>
+          <p id="success-user-email" class="text-[11px] text-slate-500 font-mono mt-0.5"></p>
+          <p class="text-xs text-slate-500 mt-2">Redirecting to your User Dashboard...</p>
         </div>
       </div>
 
@@ -103,14 +123,17 @@
           ⚠️
         </div>
         <div>
-          <h2 class="text-lg font-black text-slate-900">Authentication Incomplete</h2>
-          <p id="error-message" class="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg p-3 mt-2 leading-relaxed">
+          <h2 id="error-title" class="text-lg font-extrabold text-slate-900">Google Sign-In Incomplete</h2>
+          <p id="error-message" class="text-xs text-rose-800 bg-rose-50 border border-rose-200 rounded-xl p-3.5 mt-2 leading-relaxed">
             Unable to complete Google authentication.
           </p>
         </div>
-        <div class="pt-2">
-          <a href="../../" class="inline-block w-full bg-shelf-navy hover:bg-slate-800 text-white font-bold py-2.5 px-4 rounded-lg text-xs transition shadow-md">
-            Return to Marketplace & Sign In
+        <div class="pt-2 space-y-2">
+          <a id="retry-login-link" href="../../?login=user" class="inline-block w-full bg-shelf-forest hover:bg-shelf-emerald text-white font-bold py-2.5 px-4 rounded-xl text-xs transition shadow-md">
+            Try Google Sign-In Again
+          </a>
+          <a href="../../" class="inline-block w-full bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold py-2 px-4 rounded-xl text-xs transition">
+            Return to Marketplace Home
           </a>
         </div>
       </div>
@@ -118,93 +141,133 @@
     </div>
   </main>
 
-  <footer class="py-4 text-center text-xs text-slate-400 border-t border-slate-200">
-    SECOND SHELF © 2026 • Verified Google OAuth 2.0 Integration
+  <footer class="py-4 text-center text-xs text-slate-500 border-t border-emerald-100 bg-white/70">
+    SECOND SHELF &copy; 2026 &bull; Secure Google OAuth 2.0 &bull; Normal User Access
   </footer>
 
   <script>
     (async function() {
-      const statusTitle = document.getElementById('status-title');
       const statusDesc = document.getElementById('status-desc');
       const stateProcessing = document.getElementById('state-processing');
       const stateSuccess = document.getElementById('state-success');
       const stateError = document.getElementById('state-error');
+      const errorTitle = document.getElementById('error-title');
       const errorMessage = document.getElementById('error-message');
       const successUserName = document.getElementById('success-user-name');
+      const successUserEmail = document.getElementById('success-user-email');
+      const successAvatar = document.getElementById('success-user-avatar');
+      const successIcon = document.getElementById('success-user-icon');
+      const successBadge = document.getElementById('success-account-badge');
 
-      function showError(msg) {
+      const basePath = window.location.pathname.includes('/SECONDSHELF-g') ? '/SECONDSHELF-g/' : '../../';
+      const retryLink = document.getElementById('retry-login-link');
+      if (retryLink) retryLink.href = basePath + '?login=user';
+
+      function showError(msg, title = 'Google Sign-In Incomplete') {
+        try { localStorage.removeItem('SECOND_SHELF_OAUTH_PENDING'); } catch (e) {}
         if (stateProcessing) stateProcessing.classList.add('hidden');
         if (stateSuccess) stateSuccess.classList.add('hidden');
         if (stateError) stateError.classList.remove('hidden');
+        if (errorTitle) errorTitle.textContent = title;
         if (errorMessage) errorMessage.textContent = msg || 'An unknown authentication error occurred.';
       }
 
-      function showSuccess(name) {
+      function showSuccess(name, email, avatarUrl, isNewUser) {
         if (stateProcessing) stateProcessing.classList.add('hidden');
         if (stateError) stateError.classList.add('hidden');
         if (stateSuccess) stateSuccess.classList.remove('hidden');
-        if (successUserName) successUserName.textContent = 'Welcome, ' + (name || 'Student') + '!';
+        if (successBadge) {
+          successBadge.textContent = isNewUser ? 'New User Account Created' : 'Welcome Back • Verified User';
+        }
+        if (successUserName) successUserName.textContent = name || 'Student';
+        if (successUserEmail) successUserEmail.textContent = email || '';
+        if (avatarUrl && successAvatar) {
+          successAvatar.src = avatarUrl;
+          successAvatar.classList.remove('hidden');
+          if (successIcon) successIcon.classList.add('hidden');
+        }
       }
 
-      // 1. Initialize Supabase Client
+      // 1. Validate Supabase Client
       const config = window.SECOND_SHELF_CONFIG || {};
       const supabaseUrl = config.supabaseUrl;
       const supabaseAnonKey = config.supabaseAnonKey;
 
       if (!supabaseUrl || !supabaseAnonKey || typeof supabase === 'undefined') {
-        showError('Supabase configuration is missing or could not be loaded.');
+        showError('Supabase configuration is missing or failed to load. Please refresh and try again.', 'Configuration Error');
         return;
       }
 
-      const sb = supabase.createClient(supabaseUrl, supabaseAnonKey);
-
-      // 2. Parse URL parameters (search query and hash fragments)
+      // Parse URL parameters before initializing client to prevent double PKCE exchange race
       const searchParams = new URLSearchParams(window.location.search);
       const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
 
-      // Check for OAuth error response
-      const error = searchParams.get('error') || hashParams.get('error');
-      const errorDescription = searchParams.get('error_description') || hashParams.get('error_description');
+      const oauthErr = searchParams.get('error') || hashParams.get('error');
+      const oauthErrCode = searchParams.get('error_code') || hashParams.get('error_code');
+      const oauthErrDesc = searchParams.get('error_description') || hashParams.get('error_description');
 
-      if (error) {
-        console.warn('OAuth Error:', error, errorDescription);
-        let userFriendly = 'Google Sign-In was cancelled or rejected.';
-        if (error === 'access_denied') {
-          userFriendly = 'Access was denied. Please allow Google permissions to sign in to SECOND SHELF.';
-        } else if (errorDescription) {
-          userFriendly = errorDescription;
+      if (oauthErr || oauthErrCode) {
+        console.warn('OAuth Error Response:', { oauthErr, oauthErrCode, oauthErrDesc });
+        let friendly = 'Google Sign-In was cancelled or could not be completed.';
+        if (oauthErr === 'access_denied' || (oauthErrDesc && oauthErrDesc.toLowerCase().includes('cancel'))) {
+          friendly = 'Google Sign-In was cancelled. No account changes were made.';
+        } else if (oauthErrDesc) {
+          friendly = decodeURIComponent(oauthErrDesc.replace(/\+/g, ' '));
         }
-        showError(userFriendly);
+        showError(friendly, oauthErr === 'access_denied' ? 'Sign-In Cancelled' : 'Google Authentication Failed');
         return;
       }
 
-      // Check for PKCE Authorization Code (?code=...)
       const code = searchParams.get('code');
+      const hasImplicitToken = Boolean(hashParams.get('access_token'));
+
+      // Disable detectSessionInUrl when manually exchanging ?code= so PKCE verifier is never consumed twice
+      const sb = supabase.createClient(supabaseUrl, supabaseAnonKey, {
+        auth: {
+          detectSessionInUrl: !code,
+          persistSession: true,
+          autoRefreshToken: true
+        }
+      });
+
       let currentSession = null;
 
       try {
         if (code) {
-          statusDesc.textContent = 'Exchanging authorization code for secure session...';
+          statusDesc.textContent = 'Exchanging Google authorization code securely...';
           const { data, error: exchangeErr } = await sb.auth.exchangeCodeForSession(code);
           if (exchangeErr) {
-            console.error('Code exchange error:', exchangeErr);
-            showError(exchangeErr.message || 'Authorization code expired or invalid.');
-            return;
+            console.error('PKCE exchange error:', exchangeErr);
+            // Fallback check in case session was already established in storage
+            const { data: fallbackSess } = await sb.auth.getSession();
+            if (fallbackSess?.session?.user) {
+              currentSession = fallbackSess.session;
+            } else {
+              const msg = (exchangeErr.message || '').toLowerCase();
+              if (msg.includes('fetch') || msg.includes('network')) {
+                showError('Network error while connecting to Google / Supabase authentication servers. Please check your connection and try again.', 'Network Error');
+              } else {
+                showError(exchangeErr.message || 'Authorization code expired or invalid. Please try signing in again.', 'Session Exchange Failed');
+              }
+              return;
+            }
+          } else {
+            currentSession = data?.session || null;
           }
-          currentSession = data?.session;
         }
 
-        // If not code, check getSession() (implicit hash or existing session)
         if (!currentSession) {
-          const { data: { session } } = await sb.auth.getSession();
+          const { data: { session }, error: sessErr } = await sb.auth.getSession();
+          if (sessErr) {
+            console.error('getSession error:', sessErr);
+          }
           currentSession = session;
         }
 
-        // If still no session, wait for onAuthStateChange
-        if (!currentSession) {
+        if (!currentSession && hasImplicitToken) {
           currentSession = await new Promise((resolve) => {
             const timeout = setTimeout(() => resolve(null), 3500);
-            const { data: { subscription } } = sb.auth.onAuthStateChange((event, session) => {
+            const { data: { subscription } } = sb.auth.onAuthStateChange((_event, session) => {
               if (session) {
                 clearTimeout(timeout);
                 subscription.unsubscribe();
@@ -215,28 +278,62 @@
         }
 
         if (!currentSession || !currentSession.user) {
-          showError('No active Google authentication session found. Please try signing in again.');
+          showError('No verified Google authentication session was found. Please try clicking "Continue with Google" again.', 'Session Missing');
           return;
         }
 
         const user = currentSession.user;
         const meta = user.user_metadata || {};
-        const fullName = meta.full_name || meta.name || user.email?.split('@')[0] || 'User';
-        const email = user.email || meta.email || '';
+        const fullName = (meta.full_name || meta.name || user.email?.split('@')[0] || 'User').trim();
+        const email = (user.email || meta.email || '').trim();
+        const avatarUrl = (meta.avatar_url || meta.picture || '').trim();
 
-        statusDesc.textContent = 'Verifying user profile and permissions...';
+        statusDesc.textContent = 'Checking existing profile and role permissions...';
 
-        // 3. User Profile Creation / Verification (Non-destructive)
+        // 3. Retrieve Existing Profile (Prevent Duplicates & Preserve Existing Data)
+        let isNewAccount = false;
+        let existingProfile = null;
         try {
-          const { data: existingProfile } = await sb
+          const { data: profData, error: profErr } = await sb
             .from('profiles')
             .select('*')
             .eq('id', user.id)
             .maybeSingle();
 
-          if (!existingProfile) {
-            console.log('Creating fresh profile for Google user:', email);
-            await sb.from('profiles').insert([{
+          if (profErr) {
+            console.warn('Profile fetch warning:', profErr.message);
+          } else {
+            existingProfile = profData;
+          }
+        } catch (e) {
+          console.warn('Profile lookup exception:', e);
+        }
+
+        if (existingProfile?.is_suspended) {
+          await sb.auth.signOut();
+          showError('Your account has been suspended by the platform administrator. Contact support@secondshelf.in for assistance.', 'Account Suspended');
+          return;
+        }
+
+        if (!existingProfile) {
+          isNewAccount = true;
+          statusDesc.textContent = 'Creating your new SECOND SHELF user profile...';
+          const richProfile = {
+            id: user.id,
+            email: email,
+            full_name: fullName,
+            phone: meta.phone || '',
+            avatar_url: avatarUrl || null,
+            role: 'user',
+            age_confirmed: true,
+            is_verified: true,
+            is_suspended: false
+          };
+
+          const { error: insErr } = await sb.from('profiles').insert([richProfile]);
+          if (insErr) {
+            // Fallback for pre-migration schema without avatar_url / role columns
+            const coreProfile = {
               id: user.id,
               email: email,
               full_name: fullName,
@@ -244,58 +341,77 @@
               age_confirmed: true,
               is_verified: true,
               is_suspended: false
-            }]);
-          } else {
-            console.log('Existing profile confirmed for Google user:', existingProfile.full_name);
-            // Non-destructive update: only fill missing full_name or email
-            const updates = {};
-            if (!existingProfile.full_name && fullName) updates.full_name = fullName;
-            if (!existingProfile.email && email) updates.email = email;
-            if (!existingProfile.is_verified) updates.is_verified = true;
-            if (Object.keys(updates).length > 0) {
-              await sb.from('profiles').update(updates).eq('id', user.id);
+            };
+            const { error: fallbackErr } = await sb
+              .from('profiles')
+              .upsert([coreProfile], { onConflict: 'id' });
+            if (fallbackErr) {
+              console.warn('Profile insert/upsert fallback error:', fallbackErr.message);
             }
           }
-        } catch (pErr) {
-          console.warn('Profile sync warning:', pErr);
+        } else {
+          // Non-destructive update: NEVER overwrite existing user-edited name, phone, or role
+          const updates = {};
+          if (!existingProfile.full_name && fullName) updates.full_name = fullName;
+          if (!existingProfile.email && email) updates.email = email;
+          if (!existingProfile.is_verified) updates.is_verified = true;
+          if ('avatar_url' in existingProfile && !existingProfile.avatar_url && avatarUrl) {
+            updates.avatar_url = avatarUrl;
+          }
+
+          if (Object.keys(updates).length > 0) {
+            const { error: updErr } = await sb.from('profiles').update(updates).eq('id', user.id);
+            if (updErr) console.warn('Non-destructive profile fill warning:', updErr.message);
+          }
         }
 
-        // 4. Ensure default role in user_roles (seller / student)
+        // 4. Role Check & Assignment (NEVER overwrite existing roles; NEVER grant stall/scrap/admin via Google OAuth)
         try {
           const { data: existingRoles } = await sb
             .from('user_roles')
-            .select('*')
+            .select('id, role, is_approved')
             .eq('user_id', user.id);
 
           if (!existingRoles || existingRoles.length === 0) {
-            await sb.from('user_roles').insert([{
+            // Try assigning 'user' first (post-migration), fallback to 'seller' (legacy constraint)
+            const { error: roleErr } = await sb.from('user_roles').insert([{
               user_id: user.id,
-              role: 'seller',
+              role: 'user',
               is_approved: true
             }]);
+
+            if (roleErr && (roleErr.code === '23514' || (roleErr.message || '').includes('check constraint'))) {
+              await sb.from('user_roles').insert([{
+                user_id: user.id,
+                role: 'seller',
+                is_approved: true
+              }]);
+            }
           }
         } catch (rErr) {
-          // May be restricted by RLS; frontend defaults to 'seller' gracefully
-          console.log('Role sync info:', rErr?.message || 'Handled by application defaults');
+          console.log('Role check handled by trigger/defaults:', rErr?.message || 'OK');
         }
 
-        // 5. Clean up pending OAuth marker
+        // 5. Persist marker & redirect cleanly to Normal User Dashboard
         try {
           localStorage.removeItem('SECOND_SHELF_OAUTH_PENDING');
           sessionStorage.setItem('SECOND_SHELF_JUST_LOGGED_IN_OAUTH', 'true');
         } catch (e) {}
 
-        showSuccess(fullName);
+        showSuccess(existingProfile?.full_name || fullName, email, existingProfile?.avatar_url || avatarUrl, isNewAccount);
 
-        // 6. Redirect to User Dashboard in Main App
-        const basePath = window.location.pathname.includes('/SECONDSHELF-g') ? '/SECONDSHELF-g/' : '../../';
         setTimeout(() => {
           window.location.replace(basePath + '#dashboard');
-        }, 1200);
+        }, 1000);
 
       } catch (err) {
-        console.error('Callback error:', err);
-        showError(err.message || 'An unexpected error occurred during Google Sign-In.');
+        console.error('Callback unexpected error:', err);
+        const msg = (err.message || '').toLowerCase();
+        if (msg.includes('fetch') || msg.includes('network')) {
+          showError('Network connection error while finishing Google Sign-In. Please check your internet and try again.', 'Network Error');
+        } else {
+          showError(err.message || 'An unexpected error occurred during Google Sign-In.');
+        }
       }
     })();
   </script>
