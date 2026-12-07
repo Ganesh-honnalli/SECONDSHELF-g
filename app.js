@@ -1555,7 +1555,7 @@ async function ensureGoogleUserProfile(user) {
         full_name: fullName,
         phone: meta.phone || '',
         avatar_url: avatarUrl || null,
-        role: 'user',
+        role: 'seller',
         age_confirmed: true,
         is_verified: true,
         is_suspended: false
@@ -1568,7 +1568,7 @@ async function ensureGoogleUserProfile(user) {
         .maybeSingle();
 
       if (insErr) {
-        // Fallback cleanly if pre-migration DB lacks avatar_url or role column
+        // Fallback cleanly if DB schema does not have avatar_url or role column on profiles
         const coreProfile = {
           id: user.id,
           email: email,
@@ -1605,7 +1605,7 @@ async function ensureGoogleUserProfile(user) {
       }
     }
 
-    // Ensure Google OAuth assigns default 'user' role ONLY when user has no existing roles
+    // Ensure Google OAuth assigns default 'seller' (normal user) role ONLY when user has no existing roles
     // NEVER overwrite existing roles and NEVER assign stall/scrap/admin via Google OAuth
     try {
       const { data: existingRoles } = await supabase
@@ -1614,21 +1614,12 @@ async function ensureGoogleUserProfile(user) {
         .eq('user_id', user.id);
 
       if (!existingRoles || existingRoles.length === 0) {
-        console.log('Assigning default "user" role to new Google account:', user.id);
-        const { error: rErr } = await supabase.from('user_roles').insert([{
+        console.log('Assigning default "seller" role to new Google account:', user.id);
+        await supabase.from('user_roles').insert([{
           user_id: user.id,
-          role: 'user',
+          role: 'seller',
           is_approved: true
         }]);
-
-        // Fallback to legacy 'seller' constraint if SQL migration has not yet been applied
-        if (rErr && (rErr.code === '23514' || (rErr.message || '').includes('check constraint'))) {
-          await supabase.from('user_roles').insert([{
-            user_id: user.id,
-            role: 'seller',
-            is_approved: true
-          }]);
-        }
       }
     } catch (e) {
       // Trigger / resolveUserProfile handles default gracefully
@@ -1907,7 +1898,7 @@ async function handleNormalUserSignUp(event) {
           data: {
             full_name: name,
             phone: phone,
-            role: 'user',
+            role: 'seller',
             age_confirmed: true
           }
         }
@@ -4380,7 +4371,7 @@ async function resolveUserProfile(user) {
         ((r.role === 'raddi_owner' || r.role === 'scrap_owner') && isScrapApproved)
       ));
 
-      const normalUserRole = (roles || []).find(r => r.role === 'user' || r.role === 'seller')?.role || 'user';
+      const normalUserRole = 'seller';
 
       if (approvedRole) {
         primaryRole = approvedRole.role === 'scrap_owner' ? 'raddi_owner' : approvedRole.role;
@@ -7095,7 +7086,7 @@ function switchToBusinessRole(role) {
 
 function switchToSellerRole() {
   if (state.currentUser) {
-    state.currentUser.role = 'user';
+    state.currentUser.role = 'seller';
     updateUserRoleUI();
     renderCurrentDashboard();
     showToast('Switched to Normal User dashboard.', 'info');
@@ -8932,7 +8923,7 @@ async function approveBusiness(type, id) {
         if (scrap) {
           scrap.approval_status = 'approved';
           scrap.is_approved = true;
-          await syncUserRole(scrap.user_id, 'raddi_owner', true);
+          await syncUserRole(scrap.user_id, 'scrap_owner', true);
           await supabase.from('notifications').insert({
             user_id: scrap.user_id,
             title: 'Scrap Depot Approved! 🎉',
@@ -9959,11 +9950,11 @@ async function reactivateBusiness(type, id) {
 
       // Restore owner role
       if (targetUserId) {
-        await syncUserRole(targetUserId, isStall ? 'book_stall' : 'raddi_owner', true);
+        await syncUserRole(targetUserId, isStall ? 'book_stall' : 'scrap_owner', true);
         try {
           await supabase.from('profiles').update({
             is_suspended: false,
-            role: isStall ? 'book_stall' : 'raddi_owner'
+            role: isStall ? 'book_stall' : 'scrap_owner'
           }).eq('id', targetUserId);
         } catch (pErr) {}
 

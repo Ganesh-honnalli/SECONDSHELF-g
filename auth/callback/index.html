@@ -324,7 +324,7 @@
             full_name: fullName,
             phone: meta.phone || '',
             avatar_url: avatarUrl || null,
-            role: 'user',
+            role: 'seller',
             age_confirmed: true,
             is_verified: true,
             is_suspended: false
@@ -373,20 +373,11 @@
             .eq('user_id', user.id);
 
           if (!existingRoles || existingRoles.length === 0) {
-            // Try assigning 'user' first (post-migration), fallback to 'seller' (legacy constraint)
-            const { error: roleErr } = await sb.from('user_roles').insert([{
+            await sb.from('user_roles').insert([{
               user_id: user.id,
-              role: 'user',
+              role: 'seller',
               is_approved: true
             }]);
-
-            if (roleErr && (roleErr.code === '23514' || (roleErr.message || '').includes('check constraint'))) {
-              await sb.from('user_roles').insert([{
-                user_id: user.id,
-                role: 'seller',
-                is_approved: true
-              }]);
-            }
           }
         } catch (rErr) {
           console.log('Role check handled by trigger/defaults:', rErr?.message || 'OK');

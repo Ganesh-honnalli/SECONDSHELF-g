@@ -790,9 +790,9 @@ const server = http.createServer((req, res) => {
           if (userId) {
             const { data: existingRoles } = await supabaseAdmin.from('user_roles').select('id').eq('user_id', userId);
             if (existingRoles && existingRoles.length > 0) {
-              await supabaseAdmin.from('user_roles').update({ role: 'raddi_owner', is_approved: true }).eq('id', existingRoles[0].id);
+              await supabaseAdmin.from('user_roles').update({ role: 'scrap_owner', is_approved: true }).eq('id', existingRoles[0].id);
             } else {
-              await supabaseAdmin.from('user_roles').insert([{ user_id: userId, role: 'raddi_owner', is_approved: true }]);
+              await supabaseAdmin.from('user_roles').insert([{ user_id: userId, role: 'scrap_owner', is_approved: true }]);
             }
           }
         }
