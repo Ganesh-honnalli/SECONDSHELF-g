@@ -58,6 +58,26 @@ function getAdminClient() {
   return createClient(supabaseUrl, serviceKey);
 }
 
+const MASTER_ADMIN_EMAIL = 'ganeshhonnalli07@gmail.com';
+const AI_SERVICE_URL = process.env.AI_SERVICE_URL || 'http://127.0.0.1:8001';
+
+async function authenticateBearerUser(req, supabaseAdmin) {
+  const authHeader = req.headers.authorization || '';
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  if (!token || !supabaseAdmin) return null;
+  try {
+    const { data, error } = await supabaseAdmin.auth.getUser(token);
+    if (error || !data?.user) return null;
+    return data.user;
+  } catch (e) {
+    return null;
+  }
+}
+
+function isMasterAdminUser(user) {
+  return Boolean(user && String(user.email || '').toLowerCase() === MASTER_ADMIN_EMAIL);
+}
+
 // Backend in-memory cooldown tracker: cleanEmail -> timestamp
 const resendCooldowns = {};
 
@@ -401,7 +421,7 @@ const server = http.createServer((req, res) => {
   }
 
 
-  // API endpoint: Login User with auto-confirmation fallback
+  // API endpoint: Login User (strictly enforces email verification — never auto-confirms)
   if (reqPath === '/api/login-user' && req.method === 'POST') {
     let body = '';
     req.on('data', chunk => { body += chunk; });
@@ -433,11 +453,15 @@ const server = http.createServer((req, res) => {
           return;
         }
 
-        // If email was unconfirmed, auto-confirm it so the user is never locked out by SMTP rate limits
+        // Security rule: never auto-confirm unverified accounts on login
         if (!found.email_confirmed_at) {
-          await supabaseAdmin.auth.admin.updateUserById(found.id, {
-            email_confirm: true
-          });
+          res.writeHead(403, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+          res.end(JSON.stringify({
+            success: false,
+            requiresVerification: true,
+            error: 'Email not confirmed: Please click the verification link in your inbox before signing in.'
+          }));
+          return;
         }
 
         // Authenticate password with Supabase
@@ -474,7 +498,88 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // API endpoint: Check User Status (Registration & Verification Check)
+  // API endpoint: Approve Business (Admin JWT Verified)
+  if (reqPath === '/api/approve-business' && req.method === 'POST') {
+    let body = '';
+    req.on('data', chunk => { body += chunk; });
+    req.on('end', async () => {
+      try {
+        const supabaseAdmin = getAdminClient();
+        if (!supabaseAdmin) {
+          res.writeHead(500, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ success: false, error: 'Server missing admin client.' }));
+          return;
+        }
+        const caller = await authenticateBearerUser(req, supabaseAdmin);
+        if (!isMasterAdminUser(caller)) {
+          res.writeHead(403, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+          res.end(JSON.stringify({ success: false, error: 'Forbidden: Verified Administrator JWT required.' }));
+          return;
+        }
+        const { type, id, userId } = JSON.parse(body);
+
+        if (type === 'stall') {
+          await supabaseAdmin.from('book_stalls').update({ approval_status: 'approved' }).eq('id', id);
+          if (userId) {
+            const { data: existingRoles } = await supabaseAdmin.from('user_roles').select('id').eq('user_id', userId);
+            if (existingRoles && existingRoles.length > 0) {
+              await supabaseAdmin.from('user_roles').update({ role: 'book_stall', is_approved: true }).eq('id', existingRoles[0].id);
+            } else {
+              await supabaseAdmin.from('user_roles').insert([{ user_id: userId, role: 'book_stall', is_approved: true }]);
+            }
+          }
+        } else {
+          await supabaseAdmin.from('scrap_owners').update({ approval_status: 'approved' }).eq('id', id);
+          if (userId) {
+            const { data: existingRoles } = await supabaseAdmin.from('user_roles').select('id').eq('user_id', userId);
+            if (existingRoles && existingRoles.length > 0) {
+              await supabaseAdmin.from('user_roles').update({ role: 'scrap_owner', is_approved: true }).eq('id', existingRoles[0].id);
+            } else {
+              await supabaseAdmin.from('user_roles').insert([{ user_id: userId, role: 'scrap_owner', is_approved: true }]);
+            }
+          }
+        }
+
+        res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+        res.end(JSON.stringify({ success: true, message: 'Business successfully approved.' }));
+      } catch (err) {
+        console.error('Error in /api/approve-business:', err);
+        res.writeHead(400, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+        res.end(JSON.stringify({ success: false, error: err.message }));
+      }
+    });
+    return;
+  }
+
+  // Proxy AI Service requests (/api/ai/* -> FastAPI 127.0.0.1:8001/*)
+  if (reqPath.startsWith('/api/ai/')) {
+    if (req.method === 'OPTIONS') {
+      res.writeHead(200, { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type, Authorization' });
+      res.end('ok');
+      return;
+    }
+    let body = '';
+    req.on('data', chunk => { body += chunk; });
+    req.on('end', async () => {
+      try {
+        const subPath = reqPath.replace('/api/ai', '');
+        const upstream = await fetch(`${AI_SERVICE_URL}${subPath}`, {
+          method: req.method,
+          headers: { 'Content-Type': 'application/json' },
+          body: req.method === 'GET' ? undefined : body
+        });
+        const text = await upstream.text();
+        res.writeHead(upstream.status, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+        res.end(text);
+      } catch (err) {
+        res.writeHead(502, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+        res.end(JSON.stringify({ error: 'Python AI service unavailable: ' + err.message }));
+      }
+    });
+    return;
+  }
+
+  // API endpoint: Check User Status (Admin JWT or self-check only)
   if (reqPath === '/api/check-user-status' && req.method === 'POST') {
     let body = '';
     req.on('data', chunk => { body += chunk; });
@@ -494,13 +599,23 @@ const server = http.createServer((req, res) => {
           return;
         }
 
+        const caller = await authenticateBearerUser(req, supabaseAdmin);
+        const cleanEmail = email.trim().toLowerCase();
+        if (!caller || (!isMasterAdminUser(caller) && String(caller.email || '').toLowerCase() !== cleanEmail)) {
+          res.writeHead(403, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+          res.end(JSON.stringify({ error: 'Forbidden: Authentication required to inspect account status.' }));
+          return;
+        }
+
         const { data: usersData } = await supabaseAdmin.auth.admin.listUsers();
-        const found = usersData?.users?.find(u => u.email?.toLowerCase() === email.trim().toLowerCase());
+        const found = usersData?.users?.find(u => u.email?.toLowerCase() === cleanEmail);
 
         res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
         res.end(JSON.stringify({
+          success: true,
           exists: !!found,
           verified: !!found?.email_confirmed_at,
+          isVerified: !!found?.email_confirmed_at,
           role: found?.user_metadata?.role || 'seller'
         }));
       } catch (err) {
@@ -761,52 +876,7 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // API endpoint: Approve Business (Book Stall or Scrap Depot)
-  if (reqPath === '/api/approve-business' && req.method === 'POST') {
-    let body = '';
-    req.on('data', chunk => { body += chunk; });
-    req.on('end', async () => {
-      try {
-        const { type, id, userId } = JSON.parse(body);
-        const supabaseAdmin = getAdminClient();
-        if (!supabaseAdmin) {
-          res.writeHead(500, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ success: false, error: 'Server missing admin client.' }));
-          return;
-        }
-
-        if (type === 'stall') {
-          await supabaseAdmin.from('book_stalls').update({ approval_status: 'approved' }).eq('id', id);
-          if (userId) {
-            const { data: existingRoles } = await supabaseAdmin.from('user_roles').select('id').eq('user_id', userId);
-            if (existingRoles && existingRoles.length > 0) {
-              await supabaseAdmin.from('user_roles').update({ role: 'book_stall', is_approved: true }).eq('id', existingRoles[0].id);
-            } else {
-              await supabaseAdmin.from('user_roles').insert([{ user_id: userId, role: 'book_stall', is_approved: true }]);
-            }
-          }
-        } else {
-          await supabaseAdmin.from('scrap_owners').update({ approval_status: 'approved' }).eq('id', id);
-          if (userId) {
-            const { data: existingRoles } = await supabaseAdmin.from('user_roles').select('id').eq('user_id', userId);
-            if (existingRoles && existingRoles.length > 0) {
-              await supabaseAdmin.from('user_roles').update({ role: 'scrap_owner', is_approved: true }).eq('id', existingRoles[0].id);
-            } else {
-              await supabaseAdmin.from('user_roles').insert([{ user_id: userId, role: 'scrap_owner', is_approved: true }]);
-            }
-          }
-        }
-
-        res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
-        res.end(JSON.stringify({ success: true, message: 'Business successfully approved.' }));
-      } catch (err) {
-        console.error('Error in /api/approve-business:', err);
-        res.writeHead(400, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
-        res.end(JSON.stringify({ success: false, error: err.message }));
-      }
-    });
-    return;
-  }
+  // Duplicate /api/approve-business removed (handled above with JWT admin verification)
 
   // API endpoint: Propose Counteroffer (Prompt Section 3 - Real Negotiation)
   if (reqPath === '/api/counter-offer' && req.method === 'POST') {
@@ -1114,45 +1184,52 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // API endpoint: Verify user account status (already verified or pending)
-  if (reqPath === '/api/check-user-status' && req.method === 'POST') {
+  // API endpoint: Secure Server-Side OTP Handover Proxy (Caller JWT Verified)
+  if (reqPath === '/api/handover-otp' && req.method === 'POST') {
     let body = '';
     req.on('data', chunk => { body += chunk; });
     req.on('end', async () => {
       try {
-        const { email } = JSON.parse(body || '{}');
-        if (!email || !email.includes('@')) {
-          res.writeHead(400, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
-          res.end(JSON.stringify({ success: false, error: 'Valid email required' }));
-          return;
-        }
-        const cleanEmail = email.trim().toLowerCase();
         const supabaseAdmin = getAdminClient();
         if (!supabaseAdmin) {
           res.writeHead(500, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
           res.end(JSON.stringify({ success: false, error: 'Database unavailable' }));
           return;
         }
-        const { data, error } = await supabaseAdmin.auth.admin.listUsers();
-        if (error) throw error;
-        const user = (data?.users || []).find(u => u.email?.toLowerCase() === cleanEmail);
-        if (!user) {
-          res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
-          res.end(JSON.stringify({ success: true, exists: false, isVerified: false }));
+        const caller = await authenticateBearerUser(req, supabaseAdmin);
+        if (!caller) {
+          res.writeHead(401, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+          res.end(JSON.stringify({ success: false, error: 'Unauthorized: Valid session JWT required.' }));
           return;
         }
-        const isVerified = !!user.email_confirmed_at;
-        res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
-        res.end(JSON.stringify({
-          success: true,
-          exists: true,
-          isVerified,
-          email: user.email,
-          fullName: user.user_metadata?.full_name || '',
-          role: user.user_metadata?.role || 'seller'
-        }));
+        const { action, transaction_id, otp, ttl_minutes } = JSON.parse(body || '{}');
+        const authHeader = req.headers.authorization || '';
+        const env = loadEnv();
+        const anonKey = env.VITE_SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY;
+        const supabaseUrl = env.VITE_SUPABASE_URL || process.env.VITE_SUPABASE_URL;
+        const userClient = createClient(supabaseUrl, anonKey, { global: { headers: { Authorization: authHeader } } });
+
+        let rpcName = '';
+        const params = { p_transaction_id: transaction_id };
+        if (action === 'generate') {
+          rpcName = 'generate_handover_otp';
+          params.p_ttl_minutes = ttl_minutes || 15;
+        } else if (action === 'verify_owner') {
+          rpcName = 'verify_handover_otp_by_owner';
+          params.p_otp = otp || '';
+        } else if (action === 'confirm_seller') {
+          rpcName = 'confirm_handover_by_seller';
+        } else {
+          res.writeHead(400, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+          res.end(JSON.stringify({ success: false, error: 'Invalid OTP action.' }));
+          return;
+        }
+
+        const { data, error } = await userClient.rpc(rpcName, params);
+        res.writeHead(error ? 400 : 200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+        res.end(JSON.stringify(error ? { success: false, error: error.message } : data));
       } catch (err) {
-        res.writeHead(400, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+        res.writeHead(500, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
         res.end(JSON.stringify({ success: false, error: err.message }));
       }
     });
@@ -1210,7 +1287,12 @@ const server = http.createServer((req, res) => {
   });
 });
 
-server.listen(PORT, '0.0.0.0', () => {
-  console.log(`SECOND SHELF server is running at http://localhost:${PORT}`);
-  console.log(`Open in your browser: file://${path.join(__dirname, 'index.html').replace(/\\/g, '/')}`);
-});
+const isMainModule = process.argv[1] && path.resolve(process.argv[1]) === __filename;
+if (isMainModule) {
+  server.listen(PORT, '0.0.0.0', () => {
+    console.log(`SECOND SHELF server is running at http://localhost:${PORT}`);
+    console.log(`Open in your browser: file://${path.join(__dirname, 'index.html').replace(/\\/g, '/')}`);
+  });
+}
+
+export { server };

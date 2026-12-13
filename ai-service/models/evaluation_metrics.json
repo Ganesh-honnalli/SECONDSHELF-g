@@ -1,0 +1,161 @@
+{
+  "model_architecture": "BookConditionCNN (4-layer Conv2d + BatchNorm + AdaptiveAvgPool + MLP)",
+  "dataset_type": "synthetic_controlled_benchmark",
+  "dataset_note": "Generated with disjoint split seeds for train/val/test pipeline verification; drop real labelled photos into dataset_raw/<class> and run with --real-source-dir to retrain on real photographs.",
+  "splits": {
+    "train": 160,
+    "val": 40,
+    "test": 60
+  },
+  "epochs": 12,
+  "training_time_sec": 25.19,
+  "best_val_accuracy": 0.8,
+  "test_accuracy": 0.75,
+  "classification_report": {
+    "A": {
+      "precision": 0.5,
+      "recall": 0.7333333333333333,
+      "f1-score": 0.5945945945945946,
+      "support": 15.0
+    },
+    "B": {
+      "precision": 0.5,
+      "recall": 0.26666666666666666,
+      "f1-score": 0.34782608695652173,
+      "support": 15.0
+    },
+    "C": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 15.0
+    },
+    "D": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 15.0
+    },
+    "accuracy": 0.75,
+    "macro avg": {
+      "precision": 0.75,
+      "recall": 0.75,
+      "f1-score": 0.7356051703877791,
+      "support": 60.0
+    },
+    "weighted avg": {
+      "precision": 0.75,
+      "recall": 0.75,
+      "f1-score": 0.7356051703877792,
+      "support": 60.0
+    }
+  },
+  "confusion_matrix": {
+    "labels": [
+      "A",
+      "B",
+      "C",
+      "D"
+    ],
+    "matrix": [
+      [
+        11,
+        4,
+        0,
+        0
+      ],
+      [
+        11,
+        4,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        15,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        15
+      ]
+    ]
+  },
+  "history": [
+    {
+      "epoch": 1,
+      "train_loss": 1.2635,
+      "train_accuracy": 0.4875,
+      "val_accuracy": 0.25
+    },
+    {
+      "epoch": 2,
+      "train_loss": 0.9389,
+      "train_accuracy": 0.675,
+      "val_accuracy": 0.25
+    },
+    {
+      "epoch": 3,
+      "train_loss": 0.7271,
+      "train_accuracy": 0.7375,
+      "val_accuracy": 0.25
+    },
+    {
+      "epoch": 4,
+      "train_loss": 0.5825,
+      "train_accuracy": 0.7625,
+      "val_accuracy": 0.475
+    },
+    {
+      "epoch": 5,
+      "train_loss": 0.5791,
+      "train_accuracy": 0.7312,
+      "val_accuracy": 0.75
+    },
+    {
+      "epoch": 6,
+      "train_loss": 0.5028,
+      "train_accuracy": 0.7375,
+      "val_accuracy": 0.75
+    },
+    {
+      "epoch": 7,
+      "train_loss": 0.488,
+      "train_accuracy": 0.7312,
+      "val_accuracy": 0.775
+    },
+    {
+      "epoch": 8,
+      "train_loss": 0.489,
+      "train_accuracy": 0.75,
+      "val_accuracy": 0.775
+    },
+    {
+      "epoch": 9,
+      "train_loss": 0.5145,
+      "train_accuracy": 0.75,
+      "val_accuracy": 0.725
+    },
+    {
+      "epoch": 10,
+      "train_loss": 0.4047,
+      "train_accuracy": 0.75,
+      "val_accuracy": 0.775
+    },
+    {
+      "epoch": 11,
+      "train_loss": 0.4041,
+      "train_accuracy": 0.7625,
+      "val_accuracy": 0.75
+    },
+    {
+      "epoch": 12,
+      "train_loss": 0.3958,
+      "train_accuracy": 0.7688,
+      "val_accuracy": 0.8
+    }
+  ]
+}

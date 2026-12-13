@@ -1,5 +1,5 @@
 // Supabase Edge Function: validate-book-offer
-// Enforces that stall offers do NOT exceed the admin-configured valuation caps for declared condition
+// Enforces admin-configured valuation caps on public.book_requests & public.book_offers
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
@@ -15,92 +15,100 @@ serve(async (req) => {
   }
 
   try {
+    const authHeader = req.headers.get("Authorization") ?? "";
     const supabaseClient = createClient(
       Deno.env.get("SUPABASE_URL") ?? "",
       Deno.env.get("SUPABASE_ANON_KEY") ?? "",
-      { global: { headers: { Authorization: req.headers.get("Authorization")! } } }
+      { global: { headers: { Authorization: authHeader } } }
     );
 
-    const { book_request_id, stall_id, offered_amount, revision_reason } = await req.json();
+    const { data: { user }, error: userErr } = await supabaseClient.auth.getUser();
+    if (userErr || !user) {
+      return new Response(JSON.stringify({ error: "Unauthorized" }), {
+        status: 401,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
 
-    if (!book_request_id || !stall_id || !offered_amount) {
+    const { book_request_id, offered_amount, reason } = await req.json();
+    if (!book_request_id || !offered_amount) {
       return new Response(
-        JSON.stringify({ error: "Missing required fields: book_request_id, stall_id, offered_amount" }),
+        JSON.stringify({ error: "Missing required fields: book_request_id, offered_amount" }),
         { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
 
-    // 1. Fetch book items and their condition
-    const { data: items, error: itemsError } = await supabaseClient
-      .from("book_items")
-      .select("original_price, condition, number_of_copies")
-      .eq("book_request_id", book_request_id);
+    const { data: stall, error: stallErr } = await supabaseClient
+      .from("book_stalls")
+      .select("id, approval_status")
+      .eq("user_id", user.id)
+      .maybeSingle();
 
-    if (itemsError || !items || items.length === 0) {
+    if (stallErr || !stall || stall.approval_status !== "approved") {
       return new Response(
-        JSON.stringify({ error: "Book request items not found" }),
-        { status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        JSON.stringify({ error: "Forbidden: Approved book stall account required." }),
+        { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
 
-    // 2. Fetch current valuation rules
-    const { data: rules, error: rulesError } = await supabaseClient
+    const { data: bookReq, error: reqErr } = await supabaseClient
+      .from("book_requests")
+      .select("id, user_id, title, original_price, book_condition, copies, stall_final_condition")
+      .eq("id", book_request_id)
+      .single();
+
+    if (reqErr || !bookReq) {
+      return new Response(JSON.stringify({ error: "Book request not found" }), {
+        status: 404,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    const { data: rules } = await supabaseClient
       .from("valuation_rules")
       .select("condition_name, max_percentage");
 
-    if (rulesError || !rules) {
-      return new Response(
-        JSON.stringify({ error: "Valuation rules could not be loaded" }),
-        { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-      );
-    }
+    const effectiveCondition = bookReq.stall_final_condition || bookReq.book_condition || "Used";
+    const rule = (rules || []).find((r) => r.condition_name === effectiveCondition);
+    const maxPct = Number(rule?.max_percentage ?? (effectiveCondition === "Old or Damaged" ? 15 : effectiveCondition === "Used" ? 20 : 30));
+    const maxAllowedTotal = Number(
+      (Number(bookReq.original_price) * (maxPct / 100) * Number(bookReq.copies || 1)).toFixed(2)
+    );
 
-    const ruleMap = new Map<string, number>();
-    rules.forEach((r) => ruleMap.set(r.condition_name, Number(r.max_percentage)));
-
-    // 3. Compute absolute maximum allowable offer
-    let maxAllowedTotal = 0;
-    for (const item of items) {
-      const maxPercent = ruleMap.get(item.condition) ?? 20.0;
-      const itemMax = (Number(item.original_price) * (maxPercent / 100)) * (item.number_of_copies || 1);
-      maxAllowedTotal += itemMax;
-    }
-
-    // 4. Server enforcement: Stall offer CANNOT exceed max allowed total
-    if (Number(offered_amount) > maxAllowedTotal) {
+    if (Number(offered_amount) <= 0 || Number(offered_amount) > maxAllowedTotal) {
       return new Response(
         JSON.stringify({
-          error: `Offered amount of ₹${offered_amount} exceeds the system maximum allowed payout of ₹${maxAllowedTotal.toFixed(2)} based on declared condition limits.`,
+          error: `Offered amount ₹${offered_amount} exceeds server condition cap ₹${maxAllowedTotal.toFixed(2)} (${effectiveCondition}: max ${maxPct}%).`,
           max_allowed: maxAllowedTotal,
+          max_percentage: maxPct,
         }),
         { status: 422, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
 
-    // 5. Insert offer into database
-    const { data: offer, error: offerError } = await supabaseClient
-      .from("offers")
+    const { data: offer, error: offerErr } = await supabaseClient
+      .from("book_offers")
       .insert({
-        request_type: "book",
-        book_request_id,
-        stall_id,
+        request_id: book_request_id,
+        stall_id: stall.id,
         offered_amount: Number(offered_amount),
-        offer_status: "active",
-        revision_reason: revision_reason || null,
+        max_allowed_amount: maxAllowedTotal,
+        is_lower_than_estimate: Number(offered_amount) < maxAllowedTotal,
+        reason: reason || "Server-validated condition offer",
+        status: "Pending",
       })
       .select()
       .single();
 
-    if (offerError) throw offerError;
+    if (offerErr) throw offerErr;
 
-    // Update book request status to 'Offer Received'
     await supabaseClient
       .from("book_requests")
-      .update({ status: "Offer Received", assigned_stall_id: stall_id })
+      .update({ status: "Offer Received" })
       .eq("id", book_request_id);
 
     return new Response(
-      JSON.stringify({ success: true, offer, max_allowed: maxAllowedTotal }),
+      JSON.stringify({ success: true, offer, max_allowed: maxAllowedTotal, max_percentage: maxPct }),
       { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
   } catch (err: any) {

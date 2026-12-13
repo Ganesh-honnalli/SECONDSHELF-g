@@ -1,0 +1,121 @@
+{
+  "passed": [
+    {
+      "test": "AI Service /health & CNN Loaded",
+      "detail": "{'status': 'ok', 'cnn_loaded': True, 'model_test_accuracy': 0.75, 'dataset_type': 'synthetic_controlled_benchmark'}"
+    },
+    {
+      "test": "TC01 Valid ISBN-13 & ISBN-10->13 Checksum",
+      "detail": "{'valid': True, 'format': 'ISBN-10', 'cleaned': '8174091955', 'isbn10': '8174091955', 'isbn13': '9788174091956', 'reason': 'Valid ISBN-10 checksum'}"
+    },
+    {
+      "test": "TC02 Invalid ISBN Checksum Rejected",
+      "detail": "Invalid ISBN-13 mod-10 checksum"
+    },
+    {
+      "test": "TC01b Valid ISBN Alone Does NOT Auto-Verify",
+      "detail": "status=needs_manual_review"
+    },
+    {
+      "test": "TC03 OCR Extraction Failure -> Manual Review",
+      "detail": "warnings=['front_cover: Image appears blurry (Laplacian variance=0.0 < 60)', 'front_cover: Overexposed glare (brightness=255.0)', 'front_cover: Incomplete or blank frame detected (low contrast/edges)']"
+    },
+    {
+      "test": "TC01c Windows Native OCR Extracts ISBN & High Title Similarity",
+      "detail": "hits=3/3, avg_title_sim=100.0%"
+    },
+    {
+      "test": "TC04 Metadata & Edition Mismatch Flagged",
+      "detail": "['OCR ISBN (9780132350884) does not match submitted ISBN (9780134685991)', 'Title mismatch or unreadable in OCR (similarity: 0.0%)', 'Author mismatch against reference/OCR (similarity: 11.74%)']"
+    },
+    {
+      "test": "TC05 Clear/Damaged CNN Inference + Blurry/Dark Quality Warnings + AI Limitations",
+      "detail": "clear->A, damaged->D, blur=1.46 (rejected), dark=15.0 (rejected)"
+    },
+    {
+      "test": "TC06 Duplicate Image SHA-256 + pHash Flagged",
+      "detail": "['identical_image_sha256', 'similar_image_phash(dist=0)', 'matching_isbn', 'title_edition_similarity(100.0%)']"
+    },
+    {
+      "test": "TC07 Multiple Legitimate Copies of Same ISBN NOT Auto-Rejected",
+      "detail": "allow_with_admin_notice"
+    },
+    {
+      "test": "TC18 Dijkstra Shortest Path & Node-vs-VRP Disclaimer",
+      "detail": "Hubli->Dharwad=21.2km, Hubli->Bengaluru=411.0km, exec=0.259ms"
+    },
+    {
+      "test": "ML Benchmark Live Evaluation on Disjoint Test Split",
+      "detail": "test_acc=0.7500, cm=[[11, 4, 0, 0], [11, 4, 0, 0], [0, 0, 15, 0], [0, 0, 0, 15]]"
+    }
+  ],
+  "failed": [],
+  "metrics": {
+    "ocr_isbn_hit_rate": "3/3",
+    "ocr_mean_title_similarity_pct": 100.0,
+    "ocr_3_book_total_ms": 3007.9,
+    "dijkstra_hubli_dharwad_km": 21.2,
+    "dijkstra_hubli_bengaluru_km": 411.0,
+    "dijkstra_multi_leg_exec_ms": 0.259,
+    "cnn_test_samples": 60,
+    "cnn_test_accuracy": 0.75,
+    "cnn_confusion_matrix": [
+      [
+        11,
+        4,
+        0,
+        0
+      ],
+      [
+        11,
+        4,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        15,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        15
+      ]
+    ],
+    "cnn_classification_report": {
+      "A": {
+        "precision": 0.5,
+        "recall": 0.7333333333333333,
+        "f1-score": 0.5945945945945946,
+        "support": 15.0
+      },
+      "B": {
+        "precision": 0.5,
+        "recall": 0.26666666666666666,
+        "f1-score": 0.34782608695652173,
+        "support": 15.0
+      },
+      "C": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1-score": 1.0,
+        "support": 15.0
+      },
+      "D": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1-score": 1.0,
+        "support": 15.0
+      },
+      "macro avg": {
+        "precision": 0.75,
+        "recall": 0.75,
+        "f1-score": 0.7356051703877791,
+        "support": 60.0
+      }
+    }
+  }
+}

@@ -24,10 +24,10 @@ const state = {
     connected: false
   },
   valuationRules: {
-    'Like New': 30.0,
-    'Good': 30.0,
-    'Used': 20.0,
-    'Old or Damaged': 15.0
+    'Like New': 45.0,
+    'Good': 35.0,
+    'Used': 35.0,
+    'Old or Damaged': 20.0
   },
   categories: [],
   bookRequests: [],
@@ -1875,6 +1875,18 @@ async function handleNormalUserSignUp(event) {
   if (submitBtn) submitBtn.disabled = true;
 
   try {
+    if (window.SecondShelfSecurity?.checkEmailSecurityRisk) {
+      const riskRes = await window.SecondShelfSecurity.checkEmailSecurityRisk(email, phone, supabase, 'user_signup');
+      if (riskRes?.is_disposable && supabase) {
+        await createPersistentNotification({
+          userId: MASTER_ADMIN_ID,
+          title: '🚨 Disposable Email Signup Flagged',
+          message: `User signup (${email}) used disposable domain ${riskRes.domain}. Risk Score: ${riskRes.risk_score}/100.`,
+          type: 'security_alert'
+        });
+      }
+    }
+
     let registeredViaApi = false;
     try {
       const apiRes = await fetch('/api/register-user', {
@@ -2182,6 +2194,18 @@ async function handleBookStallSignUp(event) {
   if (submitBtn) submitBtn.disabled = true;
 
   try {
+    if (window.SecondShelfSecurity?.checkEmailSecurityRisk) {
+      const riskRes = await window.SecondShelfSecurity.checkEmailSecurityRisk(email, phone, supabase, 'book_stall_signup');
+      if (riskRes?.is_disposable && supabase) {
+        await createPersistentNotification({
+          userId: MASTER_ADMIN_ID,
+          title: '🚨 Disposable Email Book Stall Application Flagged',
+          message: `Book stall application (${stallName}, ${email}) used disposable domain ${riskRes.domain}. Risk Score: ${riskRes.risk_score}/100.`,
+          type: 'security_alert'
+        });
+      }
+    }
+
     let registeredViaApi = false;
     try {
       const apiRes = await fetch('/api/register-stall', {
@@ -2556,6 +2580,18 @@ async function handleScrapOwnerSignUp(event) {
   if (submitBtn) submitBtn.disabled = true;
 
   try {
+    if (window.SecondShelfSecurity?.checkEmailSecurityRisk) {
+      const riskRes = await window.SecondShelfSecurity.checkEmailSecurityRisk(email, phone, supabase, 'scrap_owner_signup');
+      if (riskRes?.is_disposable && supabase) {
+        await createPersistentNotification({
+          userId: MASTER_ADMIN_ID,
+          title: '🚨 Disposable Email Recycler Application Flagged',
+          message: `Recycler application (${bizName}, ${email}) used disposable domain ${riskRes.domain}. Risk Score: ${riskRes.risk_score}/100.`,
+          type: 'security_alert'
+        });
+      }
+    }
+
     let registeredViaApi = false;
     try {
       const apiRes = await fetch('/api/register-scrap', {
@@ -3657,6 +3693,20 @@ async function handleSubmitStallReview(event) {
 
   if (supabase) {
     try {
+      await supabase.from('reviews').insert([{
+        book_request_id: orderId || null,
+        reviewer_id: state.currentUser?.id,
+        reviewee_id: state.bookStalls.find(s => s.id === stallId)?.user_id || null,
+        stall_id: stallId,
+        rating: Math.round(rating),
+        comment: comments
+      }]);
+      const stallOwnerId = state.bookStalls.find(s => s.id === stallId)?.user_id;
+      if (stallOwnerId) {
+        await supabase.rpc('recompute_user_trust_score', { p_user_id: stallOwnerId });
+      }
+    } catch (e) {}
+    try {
       await supabase.from('admin_audit_logs').insert([payload]);
     } catch (e) {
       console.warn('Could not record review in remote database:', e);
@@ -3723,7 +3773,7 @@ function calculateStallPerformanceScore(stall) {
 
   // 3. Completed Volume & Activity (20 points max)
   const completedTransactions = state.transactions.filter(t => 
-    t.status === 'Completed' && (t.stall_id === stall.id || t.receiver_id === stall.user_id)
+    String(t.status || '').toLowerCase() === 'completed' && (t.stall_id === stall.id || t.receiver_id === stall.user_id)
   );
   const completedCount = Math.max(completedOffers.length, completedTransactions.length);
   const volumeScore = Math.min(20, completedCount * 4 + 8); // Start with 8 base points for approved stall, max 20
@@ -3863,7 +3913,7 @@ function getRegionalSalesAnalytics(filters = {}) {
     const amt = parseFloat(t.amount) || 0;
     districtData[reg.district].totalSales += amt;
     districtData[reg.district].totalOrders++;
-    if (t.status === 'Completed') {
+    if (String(t.status || '').toLowerCase() === 'completed') {
       districtData[reg.district].completedOrders++;
     }
   });
@@ -3915,7 +3965,7 @@ function updateHeroLiveStats() {
     .reduce((sum, r) => sum + (parseFloat(r.actual_weight_kg || r.estimated_weight_kg) || 0), 0) : 0;
   
   const payoutTotal = state.transactions ? state.transactions
-    .filter(t => t.status === 'Completed')
+    .filter(t => String(t.status || '').toLowerCase() === 'completed')
     .reduce((sum, t) => sum + (parseFloat(t.amount) || 0), 0) : 0;
 
   const approvedStalls = state.bookStalls ? state.bookStalls.filter(s => s.approval_status === 'approved').length : 0;
@@ -4916,6 +4966,22 @@ async function handleBookSubmit(event) {
     return;
   }
 
+  // Requirement: Prevent unverified email accounts from submitting sale requests
+  if (state.currentUser.is_verified === false) {
+    showToast('Email verification required before submitting book sale requests. Please verify your email via Supabase Auth.', 'error');
+    return;
+  }
+  if (supabase) {
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const provider = session?.user?.app_metadata?.provider;
+      if (session?.user && !session.user.email_confirmed_at && provider !== 'google') {
+        showToast('Please confirm your email address before submitting book sale requests.', 'error');
+        return;
+      }
+    } catch (e) {}
+  }
+
   const authCheck = document.getElementById('book-auth-check')?.checked;
   if (!authCheck) {
     showToast('Please affirm that these are genuine, non-pirated books.', 'error');
@@ -4932,6 +4998,8 @@ async function handleBookSubmit(event) {
   const copiesList = Array.from(form.querySelectorAll('[name="item_copies"]')).map(i => parseInt(i.value) || 1);
   const editions = Array.from(form.querySelectorAll('[name="item_edition"]')).map(i => i.value.trim());
   const subjects = Array.from(form.querySelectorAll('[name="item_subject"]')).map(i => i.value.trim());
+  const classDegrees = Array.from(form.querySelectorAll('[name="item_class_degree"]')).map(i => i.value.trim());
+  const isbns = Array.from(form.querySelectorAll('[name="item_isbn"]')).map(i => i.value.trim());
 
   if (!titles[0] || !authors[0]) {
     showToast('Please provide both book title and author name.', 'error');
@@ -4958,19 +5026,62 @@ async function handleBookSubmit(event) {
 
   const reqNumber = 'BOK-' + new Date().getFullYear() + '-' + Math.floor(1000 + Math.random() * 9000);
 
-  // Read photograph files (Front Cover, Back Cover, Inside Page)
-  const photoFrontInput = form.querySelector('[name="book_photo_front"]');
-  const photoBackInput = form.querySelector('[name="book_photo_back"]');
-  const photoInsideInput = form.querySelector('[name="book_photo_inside"]');
+  // Run / reuse AI verification + Multi-Image + pHash + Quality + Live Camera pipeline
+  let verReport = window.SecondShelfVerification?.getLastReport?.() || null;
+  if (!verReport && window.SecondShelfVerification?.runFullBookVerificationPreview) {
+    verReport = await window.SecondShelfVerification.runFullBookVerificationPreview();
+  }
 
-  const frontDataUrl = photoFrontInput?.files?.[0] ? await fileToDataUrl(photoFrontInput.files[0]) : null;
-  const backDataUrl = photoBackInput?.files?.[0] ? await fileToDataUrl(photoBackInput.files[0]) : null;
-  const insideDataUrl = photoInsideInput?.files?.[0] ? await fileToDataUrl(photoInsideInput.files[0]) : null;
+  const slotItems = window.SecondShelfVerification?.gatherSubmissionImageSlots?.() || [];
+  const analyzedMap = {};
+  (verReport?.analyzedImages || []).forEach(a => { analyzedMap[a.label] = a; });
 
   const uploadedImages = [];
-  if (frontDataUrl) uploadedImages.push({ image_url: frontDataUrl, image_type: 'front' });
-  if (backDataUrl) uploadedImages.push({ image_url: backDataUrl, image_type: 'back' });
-  if (insideDataUrl) uploadedImages.push({ image_url: insideDataUrl, image_type: 'inside' });
+  if (slotItems.length > 0) {
+    for (const sItem of slotItems) {
+      const storageUrl = await window.SecondShelfVerification?.uploadToStorageBucket?.('book-photos', state.currentUser.id, sItem.file, sItem.label);
+      const fallbackUrl = analyzedMap[sItem.label]?.dataUrl || (await fileToDataUrl(sItem.file));
+      const metrics = analyzedMap[sItem.label] || {};
+      if (storageUrl || fallbackUrl) {
+        uploadedImages.push({
+          image_url: storageUrl || fallbackUrl,
+          image_type: sItem.label,
+          phash: metrics.phash || null,
+          sha256_hash: metrics.sha256 || null,
+          blur_score: metrics.blur_score ?? null,
+          brightness_score: metrics.brightness_score ?? null,
+          quality_status: metrics.quality_status || 'passed',
+          quality_warnings: metrics.warnings || [],
+          is_live_camera: Boolean(sItem.is_live_camera)
+        });
+      }
+    }
+  } else {
+    const photoFrontInput = form.querySelector('[name="book_photo_front"]');
+    const photoBackInput = form.querySelector('[name="book_photo_back"]');
+    const photoInsideInput = form.querySelector('[name="book_photo_inside"]');
+    const frontDataUrl = photoFrontInput?.files?.[0] ? await fileToDataUrl(photoFrontInput.files[0]) : null;
+    const backDataUrl = photoBackInput?.files?.[0] ? await fileToDataUrl(photoBackInput.files[0]) : null;
+    const insideDataUrl = photoInsideInput?.files?.[0] ? await fileToDataUrl(photoInsideInput.files[0]) : null;
+    if (frontDataUrl) uploadedImages.push({ image_url: frontDataUrl, image_type: 'front_cover' });
+    if (backDataUrl) uploadedImages.push({ image_url: backDataUrl, image_type: 'back_cover' });
+    if (insideDataUrl) uploadedImages.push({ image_url: insideDataUrl, image_type: 'inside_page' });
+  }
+
+  const idv = verReport?.identity_verification || {};
+  const condAi = verReport?.condition_assessment || {};
+  const dupInfo = verReport?.duplicate_detection || {};
+  const valInfo = verReport?.valuation || window.SecondShelfVerification?.buildExplainableValuation?.(
+    prices[0] || 500, conditions[0] || 'Good', condAi.predicted_grade, editions[0] || '', titles[0], copiesList[0] || 1
+  );
+
+  const normalizedVerificationStatus =
+    idv.verification_status === 'verified' ? 'auto_verified' :
+    idv.verification_status === 'mismatch_detected' ? 'mismatch_flagged' :
+    'needs_manual_review';
+
+  const cleanedIsbn = idv.isbn?.isbn13 || idv.isbn?.cleaned || window.SecondShelfSecurity?.cleanIsbn?.(isbns[0]) || isbns[0] || null;
+  const contentHash = await window.SecondShelfSecurity?.sha256Hex?.(`${state.currentUser.id}|${cleanedIsbn || ''}|${titles[0]}|${editions[0] || ''}`);
 
   const bookData = {
     id: 'BOK-' + Date.now(),
@@ -4978,10 +5089,14 @@ async function handleBookSubmit(event) {
     user_id: state.currentUser.id,
     title: titles[0],
     author: authors[0],
+    isbn: cleanedIsbn,
+    publisher_edition: editions[0] || null,
+    subject: subjects[0] || null,
+    class_degree: classDegrees[0] || null,
     category: categories[0] || 'Engineering textbooks',
     book_condition: conditions[0] || 'Good',
     original_price: prices[0] || 500,
-    expected_selling_price: sellingPrices[0] || Math.round(grandEstimatedPayout),
+    expected_selling_price: sellingPrices[0] || valInfo?.suggested_resale_amount || Math.round(grandEstimatedPayout),
     copies: copiesList[0] || 1,
     max_valuation_pct: state.valuationRules[conditions[0]] || 20.0,
     total_estimated_payout: grandEstimatedPayout,
@@ -4989,6 +5104,14 @@ async function handleBookSubmit(event) {
     pickup_address: pickupAddress,
     contact_phone: sellerPhone,
     status: 'Pending',
+    verification_status: normalizedVerificationStatus,
+    ai_condition_grade: condAi.predicted_grade || null,
+    ai_condition_label: condAi.predicted_label || null,
+    ai_condition_confidence: condAi.confidence || null,
+    ai_detected_issues: condAi.detected_issues || [],
+    estimated_price_min: valInfo?.estimated_range_min || null,
+    estimated_price_max: valInfo?.estimated_range_max || null,
+    valuation_explanation: valInfo || null,
     created_at: new Date().toISOString(),
     book_images: uploadedImages,
     book_offers: []
@@ -4996,11 +5119,14 @@ async function handleBookSubmit(event) {
 
   if (supabase) {
     try {
-      const { data: newReq, error } = await supabase.from('book_requests').insert({
+      const baseInsertPayload = {
         request_number: reqNumber,
         user_id: state.currentUser.id,
         title: titles[0],
         author: authors[0],
+        isbn: cleanedIsbn,
+        publisher_edition: editions[0] || null,
+        class_semester: classDegrees[0] || null,
         original_price: prices[0] || 500,
         book_condition: conditions[0] || 'Good',
         copies: copiesList[0] || 1,
@@ -5010,18 +5136,109 @@ async function handleBookSubmit(event) {
         pickup_address: pickupAddress,
         contact_phone: sellerPhone,
         status: 'Pending'
-      }).select().single();
+      };
+
+      const extendedInsertPayload = {
+        ...baseInsertPayload,
+        category: categories[0] || 'Engineering textbooks',
+        subject: subjects[0] || null,
+        class_degree: classDegrees[0] || null,
+        expected_selling_price: sellingPrices[0] || valInfo?.suggested_resale_amount || Math.round(grandEstimatedPayout),
+        content_hash: contentHash || null,
+        verification_status: normalizedVerificationStatus,
+        ai_condition_grade: condAi.predicted_grade || null,
+        ai_condition_label: condAi.predicted_label || null,
+        ai_condition_confidence: condAi.confidence || null,
+        ai_detected_issues: condAi.detected_issues || [],
+        estimated_price_min: valInfo?.estimated_range_min || null,
+        estimated_price_max: valInfo?.estimated_range_max || null,
+        valuation_explanation: valInfo || null
+      };
+
+      let { data: newReq, error } = await supabase.from('book_requests').insert(extendedInsertPayload).select().single();
+      if (error && (String(error.message).includes('column') || error.code === 'PGRST204')) {
+        const retry = await supabase.from('book_requests').insert(baseInsertPayload).select().single();
+        newReq = retry.data;
+        error = retry.error;
+      }
 
       if (error) throw error;
       bookData.id = newReq.id;
 
-      // Save photos to book_images table
+      // Save photos to book_images table (request_id + extended hashes/quality)
       for (const img of uploadedImages) {
-        await supabase.from('book_images').insert({
-          book_request_id: newReq.id,
+        const baseImgType = ['front_cover', 'back_cover', 'inside_page', 'other'].includes(img.image_type) ? img.image_type : 'other';
+        const { error: imgErr } = await supabase.from('book_images').insert({
+          request_id: newReq.id,
           image_url: img.image_url,
-          image_type: img.image_type
+          image_type: img.image_type,
+          phash: img.phash,
+          sha256_hash: img.sha256_hash,
+          blur_score: img.blur_score,
+          brightness_score: img.brightness_score,
+          quality_status: img.quality_status || 'passed',
+          quality_warnings: img.quality_warnings || [],
+          is_live_camera: Boolean(img.is_live_camera)
         });
+        if (imgErr && (String(imgErr.message).includes('column') || imgErr.code === 'PGRST204' || imgErr.code === '23514')) {
+          await supabase.from('book_images').insert({
+            request_id: newReq.id,
+            image_url: img.image_url,
+            image_type: baseImgType
+          });
+        }
+      }
+
+      // Persist book_verifications ledger (if Migration 02 is applied)
+      if (verReport) {
+        await supabase.from('book_verifications').upsert({
+          request_id: newReq.id,
+          submitted_isbn: isbns[0] || null,
+          extracted_isbn: idv.ocr_extracted_isbn?.isbn13 || idv.ocr_extracted_isbn?.cleaned || null,
+          isbn_10: idv.isbn?.isbn10 || null,
+          isbn_13: idv.isbn?.isbn13 || null,
+          isbn_valid: Boolean(idv.isbn?.valid),
+          ocr_text: idv.ocr_text_preview || null,
+          ocr_engine: idv.ocr_engine || null,
+          ocr_confidence: idv.confidence || 0,
+          extracted_title: idv.extracted_metadata?.title || null,
+          extracted_author: idv.extracted_metadata?.author || null,
+          extracted_publisher: idv.extracted_metadata?.publisher || null,
+          extracted_edition: idv.extracted_metadata?.edition || null,
+          title_similarity: idv.similarity?.title_similarity ?? 0,
+          author_similarity: idv.similarity?.author_similarity ?? 0,
+          mismatches: idv.mismatches || [],
+          missing_fields: idv.missing_fields || [],
+          verification_status: idv.verification_status || 'needs_manual_review',
+          ai_condition_prediction: condAi.predicted_grade || null,
+          ai_confidence: condAi.confidence || 0,
+          ai_visual_issues: condAi.detected_issues || []
+        }, { onConflict: 'request_id' }).then(() => {}, () => {});
+
+        // Record non-blocking duplicate review alerts for Admin (allows multi-copy listings)
+        if (dupInfo?.is_potential_duplicate && Array.isArray(dupInfo.matches) && dupInfo.matches.length > 0) {
+          const topMatch = dupInfo.matches[0];
+          await supabase.from('duplicate_alerts').insert({
+            request_id: newReq.id,
+            matched_request_id: topMatch.matched_request_id || null,
+            user_id: state.currentUser.id,
+            matched_user_id: topMatch.matched_user_id || null,
+            detection_method: (topMatch.reasons || []).join(', ') || 'phash_isbn_similarity',
+            similarity_score: topMatch.title_similarity || 0,
+            phash_distance: topMatch.phash_distance ?? null,
+            same_isbn: Boolean(topMatch.same_isbn),
+            legitimate_multi_copy: Boolean(topMatch.legitimate_multi_copy_possible),
+            status: 'open'
+          }).then(() => {}, () => {});
+
+          await createPersistentNotification({
+            userId: MASTER_ADMIN_ID,
+            title: '⚠️ Potential Duplicate Listing Alert',
+            message: `Book #${reqNumber} ("${titles[0]}") flagged for review (${(topMatch.reasons || []).join(', ')}). Multi-copy allowed pending review.`,
+            type: 'duplicate_alert',
+            referenceId: newReq.id
+          });
+        }
       }
 
       // Notify all eligible approved book stall owners
@@ -5044,6 +5261,7 @@ async function handleBookSubmit(event) {
   state.bookRequests.unshift(bookData);
 
   closeModal('modal-book-submission');
+  window.SecondShelfVerification?.resetCapturedState?.();
   form.reset();
   showToast(`Book Listing #${reqNumber} published! Verified stalls in your region have been notified.`, 'success');
   await refreshRequestsAndOffers();
@@ -5065,6 +5283,22 @@ async function handleRaddiSubmit(event) {
     return;
   }
 
+  // Requirement: Prevent unverified email accounts from submitting sale/scrap requests
+  if (state.currentUser.is_verified === false) {
+    showToast('Email verification required before submitting scrap pickup requests. Please verify your email.', 'error');
+    return;
+  }
+  if (supabase) {
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const provider = session?.user?.app_metadata?.provider;
+      if (session?.user && !session.user.email_confirmed_at && provider !== 'google') {
+        showToast('Please confirm your email address before submitting scrap requests.', 'error');
+        return;
+      }
+    } catch (e) {}
+  }
+
   const weight = parseFloat(document.getElementById('raddi-weight-input')?.value) || 0;
 
   // Strict Frontend & Backend Constraint Check (Prompt Requirement: >= 10 kg)
@@ -5083,7 +5317,11 @@ async function handleRaddiSubmit(event) {
   const notes = document.getElementById('raddi-notes')?.value;
 
   const photoInput = document.getElementById('raddi-photo-input');
-  const photoDataUrl = photoInput?.files?.[0] ? await fileToDataUrl(photoInput.files[0]) : null;
+  let photoDataUrl = null;
+  if (photoInput?.files?.[0]) {
+    const storageUrl = await window.SecondShelfVerification?.uploadToStorageBucket?.('scrap-photos', state.currentUser.id, photoInput.files[0], 'scrap');
+    photoDataUrl = storageUrl || (await fileToDataUrl(photoInput.files[0]));
+  }
 
   const reqNumber = 'SCR-' + new Date().getFullYear() + '-' + Math.floor(1000 + Math.random() * 9000);
 
@@ -5130,12 +5368,34 @@ async function handleRaddiSubmit(event) {
 
       if (photoDataUrl) {
         await supabase.from('scrap_images').insert({
-          scrap_request_id: newScrap.id,
+          request_id: newScrap.id,
           image_url: photoDataUrl
         });
       }
 
-      // Notify approved scrap owners ONLY when weight > 10 kg
+      // Compute Smart Recycler Matching & persist top eligible recommendations
+      const cityPrefix = (state.currentLocation?.city || 'Hubli');
+      const smartMatches = window.SecondShelfRouting?.rankRecyclersLocal?.(
+        `${cityPrefix} ${address || ''} ${pin || ''}`,
+        weight,
+        paperType
+      ) || [];
+      if (smartMatches.length > 0) {
+        await supabase.from('scrap_assignments').insert(
+          smartMatches.slice(0, 3).map(m => ({
+            request_id: newScrap.id,
+            scrap_owner_id: m.scrap_owner_id,
+            match_score: m.match_score,
+            distance_km: m.distance_km,
+            remaining_capacity_kg: m.remaining_capacity_kg,
+            performance_score: m.performance_score,
+            match_reasons: m.match_reasons || [],
+            status: 'recommended'
+          }))
+        ).then(() => {}, () => {});
+      }
+
+      // Notify approved scrap owners when weight >= 10 kg
       await dispatchScrapUploadNotifications({
         id: newScrap.id,
         scrap_type: paperType,
@@ -5262,32 +5522,49 @@ async function handleSendOfferSubmit(event) {
         showToast('Account suspended or unverified. You cannot submit textbook purchase offers.', 'error');
         return;
       }
-      const { data: offerRecord, error } = await supabase.from('book_offers').insert({
-        request_id: reqId,
-        stall_id: stall.id,
-        offered_amount: amount,
-        max_allowed_amount: maxCap,
-        reason: reason || 'Verified condition inspection quote',
-        status: 'Pending'
-      }).select().single();
 
-      if (error) {
-        showToast(error.message, 'error');
-        return;
-      }
-
-      await supabase.from('book_requests').update({ status: 'Offer Received' }).eq('id', reqId);
-
-      // Notify seller
-      const req = state.bookRequests.find(r => r.id === reqId);
-      if (req) {
-        await supabase.from('notifications').insert({
-          user_id: req.user_id,
-          title: 'New Offer Received for Book',
-          message: `Stall offer of ₹${amount.toFixed(2)} received for ${req.title}.`,
-          notification_type: 'new_offer',
-          reference_id: reqId
+      // Try Edge Function validate-book-offer first; fall back cleanly to direct DB insert
+      let offerCreated = false;
+      try {
+        const { data: efData, error: efErr } = await supabase.functions.invoke('validate-book-offer', {
+          body: { request_id: reqId, offered_amount: amount, reason: reason || 'Verified condition inspection quote' }
         });
+        if (!efErr && efData?.success) {
+          offerCreated = true;
+        } else if (efData?.error && efData.error.toLowerCase().includes('cap')) {
+          showToast(efData.error, 'error');
+          return;
+        }
+      } catch (e) {}
+
+      if (!offerCreated) {
+        const { data: offerRecord, error } = await supabase.from('book_offers').insert({
+          request_id: reqId,
+          stall_id: stall.id,
+          offered_amount: amount,
+          max_allowed_amount: maxCap,
+          reason: reason || 'Verified condition inspection quote',
+          status: 'Pending'
+        }).select().single();
+
+        if (error) {
+          showToast(error.message, 'error');
+          return;
+        }
+
+        await supabase.from('book_requests').update({ status: 'Offer Received' }).eq('id', reqId);
+
+        // Notify seller
+        const req = state.bookRequests.find(r => r.id === reqId);
+        if (req) {
+          await supabase.from('notifications').insert({
+            user_id: req.user_id,
+            title: 'New Offer Received for Book',
+            message: `Stall offer of ₹${amount.toFixed(2)} received for ${req.title}.`,
+            notification_type: 'new_offer',
+            reference_id: reqId
+          });
+        }
       }
     }
 
@@ -6328,13 +6605,13 @@ async function dispatchBookUploadNotifications(bookReq) {
   }
 }
 
-// Batch dispatch notifications to approved scrap owners ONLY when weight > 10 kg
+// Batch dispatch notifications to approved scrap owners when weight >= 10 kg
 async function dispatchScrapUploadNotifications(scrapReq) {
   const weight = parseFloat(scrapReq.weight || scrapReq.estimated_weight_kg || 0);
 
-  // STRICT REQUIREMENT: Only notify scrap owners when weight GREATER than 10 kg
-  if (weight <= 10.0) {
-    console.log(`Scrap request ${scrapReq.id} has weight ${weight} kg (<= 10 kg). Skipping scrap owner notification.`);
+  // STRICT REQUIREMENT: Only notify scrap owners when weight >= 10 kg
+  if (weight < 10.0) {
+    console.log(`Scrap request ${scrapReq.id} has weight ${weight} kg (< 10 kg). Skipping scrap owner notification.`);
     return;
   }
 
@@ -6909,17 +7186,20 @@ async function handleDisputeSubmit(event) {
 
   if (supabase && state.currentUser) {
     try {
-      await supabase.from('complaints').insert({
+      const { data: compRow } = await supabase.from('complaints').insert({
         ticket_number: ticketNumber,
         filed_by: state.currentUser.id,
         subject: `Transaction Dispute: ${reasonType} (Ref: ${refNum})`,
         description: details,
         status: 'under_investigation'
-      });
+      }).select().maybeSingle();
 
       // Update matching transaction to disputed
       await supabase.from('transactions').update({ status: 'disputed' }).or(`transaction_number.eq.${refNum},request_id.eq.${refNum}`);
 
+      if (compRow?.id && window.SecondShelfHandover?.captureImmutableDisputeEvidence) {
+        await window.SecondShelfHandover.captureImmutableDisputeEvidence(compRow.id, refNum, `${reasonType}: ${details}`);
+      }
     } catch (err) {
       console.error('Error lodging dispute:', err);
     }
@@ -7187,6 +7467,9 @@ function renderSellerDashboard(container) {
         </div>
       </div>
 
+      <!-- Account Trust & Fraud Protection Widget -->
+      <div id="seller-trust-widget"></div>
+
       <!-- Unified Partner Upgrade or Status Section -->
       ${myStallApp && myStallApp.approval_status === 'approved' ? `
         <div class="bg-emerald-50 border-2 border-emerald-400 p-4 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
@@ -7286,7 +7569,7 @@ function renderSellerDashboard(container) {
                           <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200">${b.category || 'Engineering textbooks'}</span>
                         </div>
                         <h4 class="font-bold text-sm text-slate-900 mt-0.5">${b.title}</h4>
-                        <p class="text-xs text-slate-500">by ${b.author} • Condition: <strong>${b.book_condition || 'Good'}</strong></p>
+                        <p class="text-xs text-slate-500">by ${b.author} • Condition: <strong>${b.book_condition || 'Good'}</strong>${b.ai_condition_grade ? ` • AI Grade: <span class="font-bold text-indigo-800">${b.ai_condition_grade} (${b.ai_condition_confidence || 0}%)</span>` : ''}${b.stall_final_condition ? ` • Stall Confirmed: <strong class="text-emerald-800">${b.stall_final_condition}</strong>` : ''}</p>
                       </div>
                     </div>
                     <span class="text-xs font-semibold px-2.5 py-0.5 rounded-full self-start sm:self-auto ${getStatusBadgeClass(normStatus)}">${normStatus}</span>
@@ -7296,13 +7579,19 @@ function renderSellerDashboard(container) {
                     <div>
                       Original Price: ₹${b.original_price} • Max Valuation Cap: <strong>₹${b.total_estimated_payout}</strong> • Handover: <em>${(b.handover_method || '').replace(/_/g, ' ')}</em>
                     </div>
-                    <div class="flex items-center gap-2">
-                      ${b.status === 'Completed' ? `
+                    <div class="flex items-center gap-2 flex-wrap">
+                      ${String(b.status || '').toLowerCase() === 'completed' ? `
                         <button onclick="openStallReviewModal('${b.stall_id || (b.accepted_offer && b.accepted_offer.stall_id)}', '${b.id}')" class="bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold px-3 py-1 rounded text-xs border border-amber-300 flex items-center gap-1 shadow-sm">
                           <span>⭐</span> Rate Book Stall
                         </button>
                       ` : ''}
                       ${b.status === 'Accepted' || b.status === 'Payment Pending' ? `
+                        <button onclick="window.SecondShelfHandover?.sellerGenerateHandoverOtp('${b.id}')" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-3 py-1 rounded text-xs shadow flex items-center gap-1">
+                          <span>🔐 Handover OTP</span>
+                        </button>
+                        <button onclick="window.SecondShelfHandover?.sellerConfirmPhysicalHandover('${b.id}')" class="bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold px-3 py-1 rounded text-xs shadow">
+                          🤝 Confirm Handover
+                        </button>
                         <button onclick="openChatModal('${b.id}', 'Book Stall Partner')" class="bg-shelf-forest hover:bg-shelf-emerald text-white font-bold px-3 py-1 rounded text-xs shadow flex items-center gap-1">
                           <span>💬 Chat</span>
                         </button>
@@ -7494,6 +7783,8 @@ function renderSellerDashboard(container) {
       ${renderTransactionHistory('seller')}
     </div>
   `;
+
+  window.SecondShelfTrust?.mountDashboardTrustWidget('seller-trust-widget', state.currentUser.id);
 }
 
 // 2. BOOK STALL OWNER DASHBOARD (Strictly Authenticated Owner Records)
@@ -7582,7 +7873,7 @@ function renderStallDashboard(container) {
 
   let stallRevenue = 0;
   (state.transactions || []).forEach(t => {
-    if (t.status === 'Completed' && (t.stall_id === stall.id || t.receiver_id === stall.user_id)) {
+    if (String(t.status || '').toLowerCase() === 'completed' && (t.stall_id === stall.id || t.receiver_id === stall.user_id)) {
       stallRevenue += parseFloat(t.amount) || 0;
     }
   });
@@ -7650,6 +7941,9 @@ function renderStallDashboard(container) {
         </div>
       </div>
 
+      <!-- Book Stall Account Trust Score Widget -->
+      <div id="stall-trust-widget"></div>
+
       <!-- Live Student Requests Queue (Awaiting Offers) -->
       <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-6 space-y-4">
         <div class="flex items-center justify-between">
@@ -7677,8 +7971,12 @@ function renderStallDashboard(container) {
                 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
                   <div>
                     Declared Price: ₹${b.original_price} • Max Valuation Cap: <strong>₹${b.total_estimated_payout}</strong> • Handover: <em>${(b.handover_method || '').replace(/_/g, ' ')}</em>
+                    ${b.ai_condition_grade ? `<span class="ml-2 inline-block px-2 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200 font-bold">AI Grade ${b.ai_condition_grade} (${b.ai_condition_confidence || 0}%)</span>` : ''}
                   </div>
-                  <div class="flex items-center gap-2">
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <button onclick="window.SecondShelfVerification?.openStallInspectionModal('${b.id}')" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-3 py-1.5 rounded-lg shadow text-xs transition">
+                      🔍 Inspect / Confirm Condition
+                    </button>
                     <button onclick="openSendOfferModal('book', '${b.id}', ${b.total_estimated_payout})" class="bg-shelf-gold hover:bg-shelf-goldhover text-slate-950 font-bold px-3 py-1.5 rounded-lg shadow text-xs transition">
                       Make Offer (Max ₹${b.total_estimated_payout}) →
                     </button>
@@ -7740,8 +8038,11 @@ function renderStallDashboard(container) {
 
                   <div class="flex items-center justify-between text-xs">
                     <div>Status: <strong>${o.status}</strong></div>
-                    <div class="flex items-center gap-2">
+                    <div class="flex items-center gap-2 flex-wrap">
                       ${o.status === 'Accepted' ? `
+                        <button onclick="window.SecondShelfHandover?.openOwnerOtpVerifyModal('${o.request_id}')" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-3 py-1 rounded text-xs shadow flex items-center gap-1">
+                          <span>🔐 Enter Seller OTP</span>
+                        </button>
                         <button onclick="openChatModal('${o.request_id}', 'Student')" class="bg-shelf-forest hover:bg-shelf-emerald text-white font-bold px-3 py-1 rounded text-xs shadow flex items-center gap-1">
                           <span>💬 Chat with Student</span>
                         </button>
@@ -7762,6 +8063,8 @@ function renderStallDashboard(container) {
       ${renderTransactionHistory('book_stall')}
     </div>
   `;
+
+  window.SecondShelfTrust?.mountDashboardTrustWidget('stall-trust-widget', state.currentUser.id);
 }
 
 // 3. RECYCLE SCRAP OWNER DASHBOARD (Strictly Authenticated Yard Records)
@@ -7849,10 +8152,19 @@ function renderRaddiOwnerDashboard(container) {
   let totalRecycledKg = 0;
   let totalDisbursed = 0;
   (state.transactions || []).forEach(t => {
-    if (t.status === 'Completed' && (t.scrap_owner_id === scrap.id || t.receiver_id === scrap.user_id)) {
+    if (String(t.status || '').toLowerCase() === 'completed' && (t.scrap_owner_id === scrap.id || t.receiver_id === scrap.user_id)) {
       totalDisbursed += parseFloat(t.amount) || 0;
     }
   });
+
+  const roadNodeEntries = Object.entries(window.SecondShelfRouting?.ROAD_NODES || {
+    hubli_central: { name: 'Hubli Central Depot / Vidyanagar', city: 'Hubli' },
+    dharwad_town: { name: 'Dharwad Jubilee Circle', city: 'Dharwad' },
+    bengaluru_jayanagar: { name: 'Jayanagar 4th Block', city: 'Bengaluru' }
+  });
+  const roadOptionsHtml = roadNodeEntries
+    .map(([id, n]) => `<option value="${id}">${n.city} — ${n.name}</option>`)
+    .join('');
 
   container.innerHTML = `
     <div class="space-y-6">
@@ -7900,6 +8212,41 @@ function renderRaddiOwnerDashboard(container) {
             <div class="text-xl font-black text-emerald-700">Active ✅</div>
           </div>
         </div>
+      </div>
+
+      <!-- Recycler Account Trust Score Widget -->
+      <div id="recycler-trust-widget"></div>
+
+      <!-- Dijkstra Shortest-Path Collection Route Optimizer -->
+      <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-6 space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b pb-3">
+          <div>
+            <h3 class="font-bold text-base text-slate-900 flex items-center gap-1.5">
+              <span>🗺️</span> Scrap Collection Route Optimizer (Dijkstra's Shortest Path)
+            </h3>
+            <p class="text-[11px] text-slate-500">Computes shortest road-graph path between Karnataka nodes &amp; compares alternative corridors + optional OSRM verification.</p>
+          </div>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs items-end">
+          <div>
+            <label class="block font-bold text-slate-700 mb-1">Origin Depot Node</label>
+            <select id="route-origin-node" class="w-full p-2 border rounded-lg bg-slate-50">${roadOptionsHtml}</select>
+          </div>
+          <div>
+            <label class="block font-bold text-slate-700 mb-1">Collection Point Node</label>
+            <select id="route-target-node" class="w-full p-2 border rounded-lg bg-slate-50">${roadOptionsHtml}</select>
+          </div>
+          <div class="flex items-center gap-3">
+            <label class="flex items-center gap-1.5 cursor-pointer text-[11px] font-semibold text-slate-700">
+              <input type="checkbox" id="route-use-osrm" class="rounded text-emerald-700" /> Verify via Live OSRM Road API
+            </label>
+            <button type="button" onclick="window.SecondShelfRouting?.runAndRenderDijkstraRoute()" class="bg-shelf-forest hover:bg-shelf-emerald text-white font-bold px-4 py-2 rounded-lg text-xs shadow whitespace-nowrap">
+              Calculate Shortest Path →
+            </button>
+          </div>
+        </div>
+        <div id="dijkstra-route-output"></div>
+        <div id="dijkstra-leaflet-map" class="hidden w-full h-64 rounded-xl border border-slate-200 z-0"></div>
       </div>
 
       <!-- Eligible Doorstep Pickups (≥ 10 kg) -->
@@ -8002,6 +8349,8 @@ function renderRaddiOwnerDashboard(container) {
       ${renderTransactionHistory('raddi_owner')}
     </div>
   `;
+
+  window.SecondShelfTrust?.mountDashboardTrustWidget('recycler-trust-widget', state.currentUser.id);
 }
 
 // 4. ADMIN DASHBOARD (Single Provisioned Authority & Regional Sales Analytics)
@@ -8063,6 +8412,15 @@ function renderAdminDashboard(container) {
         <button onclick="setAdminTab('audit')" id="admin-tab-audit" class="pb-2 border-b-2 border-transparent text-slate-500 hover:text-slate-800 font-bold whitespace-nowrap px-2">
           🔒 Security Logs
         </button>
+        <button onclick="setAdminTab('book-verification')" id="admin-tab-book-verification" class="pb-2 border-b-2 border-transparent text-slate-500 hover:text-slate-800 font-bold whitespace-nowrap px-2">
+          🔍 AI Book Verification &amp; Duplicates
+        </button>
+        <button onclick="setAdminTab('security-alerts')" id="admin-tab-security-alerts" class="pb-2 border-b-2 border-transparent text-slate-500 hover:text-slate-800 font-bold whitespace-nowrap px-2">
+          🚨 Security Alerts &amp; Trust
+        </button>
+        <button onclick="setAdminTab('env-impact')" id="admin-tab-env-impact" class="pb-2 border-b-2 border-transparent text-slate-500 hover:text-slate-800 font-bold whitespace-nowrap px-2">
+          🌍 Environmental Impact
+        </button>
       </div>
 
       <!-- Tab Content Mount Container -->
@@ -8074,7 +8432,7 @@ function renderAdminDashboard(container) {
 }
 
 function setAdminTab(tab) {
-  const tabs = ['analytics', 'stall-scores', 'approvals', 'owner-management', 'sessions', 'users', 'website', 'complaints', 'guidelines', 'audit'];
+  const tabs = ['analytics', 'stall-scores', 'approvals', 'owner-management', 'sessions', 'users', 'website', 'complaints', 'guidelines', 'audit', 'book-verification', 'security-alerts', 'env-impact'];
   tabs.forEach(t => {
     const btn = document.getElementById(`admin-tab-${t}`);
     if (btn) {
@@ -8798,7 +9156,7 @@ function setAdminTab(tab) {
                   <span class="font-bold text-slate-900">Transaction #${t.id ? t.id.slice(0, 8) : 'TX'}</span>
                   <span class="text-slate-600 ml-2">Amount: <strong>₹${t.amount}</strong></span>
                 </div>
-                <span class="px-2 py-0.5 rounded-full font-bold ${t.status === 'Completed' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-900'}">${t.status}</span>
+                <span class="px-2 py-0.5 rounded-full font-bold ${String(t.status || '').toLowerCase() === 'completed' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-900'}">${t.status}</span>
               </div>
             `).join('')}
           </div>
@@ -8807,51 +9165,79 @@ function setAdminTab(tab) {
     `;
   }
 
-  // TAB 7: COMPLAINTS & FEEDBACK
+  // TAB 7: COMPLAINTS, DISPUTES & IMMUTABLE EVIDENCE INVESTIGATOR
   else if (tab === 'complaints') {
+    if (window.SecondShelfAdminAdvanced?.renderAdminDisputeEvidenceTab) {
+      window.SecondShelfAdminAdvanced.renderAdminDisputeEvidenceTab(container);
+    } else {
+      container.innerHTML = `
+        <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-6 space-y-4">
+          <h3 class="font-extrabold text-base text-slate-900">Disputes, Complaints & Customer Reviews</h3>
+          ${state.complaints.length === 0 ? `
+            <div class="p-8 text-center bg-slate-50 rounded-xl border border-dashed border-slate-300 text-slate-500 text-xs">
+              <span class="text-3xl block mb-2">🛡️</span>
+              No complaints or open disputes recorded. Platform operations are normal.
+            </div>
+          ` : `
+            <div class="space-y-3">
+              ${state.complaints.map(c => `
+                <div class="border rounded-xl p-3 bg-slate-50 text-xs space-y-1">
+                  <div class="flex justify-between font-bold">
+                    <span>${c.subject || 'Complaint'}</span>
+                    <span class="text-rose-700">${c.status || 'Pending'}</span>
+                  </div>
+                  <p class="text-slate-600">${c.description}</p>
+                </div>
+              `).join('')}
+            </div>
+          `}
+        </div>
+      `;
+    }
+  }
+
+  // TAB 8: GUIDELINES & CONFIGURABLE VALUATION RULES
+  else if (tab === 'guidelines') {
+    const ruleEntries = Object.entries(state.valuationRules || {});
     container.innerHTML = `
-      <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-6 space-y-4">
-        <h3 class="font-extrabold text-base text-slate-900">Disputes, Complaints & Customer Reviews</h3>
-        ${state.complaints.length === 0 ? `
-          <div class="p-8 text-center bg-slate-50 rounded-xl border border-dashed border-slate-300 text-slate-500 text-xs">
-            <span class="text-3xl block mb-2">🛡️</span>
-            No complaints or open disputes recorded. Platform operations are normal.
+      <div class="space-y-6">
+        <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-6 space-y-4">
+          <div class="border-b pb-3">
+            <h3 class="font-extrabold text-base text-slate-900">Configurable Smart Book Valuation Caps (%)</h3>
+            <p class="text-xs text-slate-500">Admin-only controls synchronized with <code>valuation_rules</code> in PostgreSQL.</p>
           </div>
-        ` : `
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+            ${ruleEntries.map(([condName, pct]) => `
+              <div class="p-3 rounded-xl border border-slate-200 bg-slate-50 space-y-2">
+                <div class="font-bold text-slate-900">${condName}</div>
+                <div class="flex items-center gap-2">
+                  <input type="number" step="0.5" min="1" max="100" value="${pct}" id="val-rule-${condName.replace(/\s+/g, '_')}" class="w-20 p-1.5 border rounded font-bold text-slate-900" />
+                  <span class="font-bold text-slate-500">% of MRP</span>
+                  <button type="button" onclick="window.SecondShelfTrust?.saveValuationRulePercentage('${condName}', document.getElementById('val-rule-${condName.replace(/\s+/g, '_')}').value)" class="ml-auto bg-emerald-700 hover:bg-emerald-800 text-white px-2.5 py-1 rounded font-bold">
+                    Save
+                  </button>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+
+        <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-6 space-y-4">
+          <div class="flex items-center justify-between border-b pb-3">
+            <h3 class="font-extrabold text-base text-slate-900">Platform Guidelines & Policies</h3>
+            <button onclick="promptCreateGuideline()" class="bg-emerald-700 text-white px-3 py-1.5 rounded-lg text-xs font-bold shadow">+ Add Guideline</button>
+          </div>
           <div class="space-y-3">
-            ${state.complaints.map(c => `
+            ${state.guidelines.map(g => `
               <div class="border rounded-xl p-3 bg-slate-50 text-xs space-y-1">
                 <div class="flex justify-between font-bold">
-                  <span>${c.subject || 'Complaint'}</span>
-                  <span class="text-rose-700">${c.status || 'Pending'}</span>
+                  <span class="text-slate-900">${g.title}</span>
+                  <span class="text-emerald-700">${g.is_published ? 'Published ✅' : 'Draft'}</span>
                 </div>
-                <p class="text-slate-600">${c.description}</p>
+                <p class="text-slate-600 leading-relaxed">${g.content}</p>
               </div>
             `).join('')}
           </div>
-        `}
-      </div>
-    `;
-  }
-
-  // TAB 8: GUIDELINES
-  else if (tab === 'guidelines') {
-    container.innerHTML = `
-      <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-6 space-y-4">
-        <div class="flex items-center justify-between border-b pb-3">
-          <h3 class="font-extrabold text-base text-slate-900">Platform Guidelines & Policies</h3>
-          <button onclick="promptCreateGuideline()" class="bg-emerald-700 text-white px-3 py-1.5 rounded-lg text-xs font-bold shadow">+ Add Guideline</button>
-        </div>
-        <div class="space-y-3">
-          ${state.guidelines.map(g => `
-            <div class="border rounded-xl p-3 bg-slate-50 text-xs space-y-1">
-              <div class="flex justify-between font-bold">
-                <span class="text-slate-900">${g.title}</span>
-                <span class="text-emerald-700">${g.is_published ? 'Published ✅' : 'Draft'}</span>
-              </div>
-              <p class="text-slate-600 leading-relaxed">${g.content}</p>
-            </div>
-          `).join('')}
         </div>
       </div>
     `;
@@ -8885,6 +9271,21 @@ function setAdminTab(tab) {
       </div>
     `;
   }
+
+  // TAB 10: AI BOOK VERIFICATION & DUPLICATE ALERTS
+  else if (tab === 'book-verification') {
+    window.SecondShelfAdminAdvanced?.renderBookVerificationAdminTab?.(container);
+  }
+
+  // TAB 11: SECURITY ALERTS, DISPOSABLE DOMAINS & TRUST APPEALS
+  else if (tab === 'security-alerts') {
+    window.SecondShelfAdminAdvanced?.renderSecurityAlertsAdminTab?.(container);
+  }
+
+  // TAB 12: ENVIRONMENTAL IMPACT ANALYTICS
+  else if (tab === 'env-impact') {
+    window.SecondShelfAdminAdvanced?.renderEnvironmentalImpactTab?.(container);
+  }
 }
 
 // Admin Partner Approval Actions
@@ -8893,11 +9294,16 @@ async function approveBusiness(type, id) {
   const scrap = type !== 'stall' ? state.scrapOwners.find(s => s.id === id) : null;
   const targetUserId = stall?.user_id || scrap?.user_id;
 
-  // 1. Try local server endpoint if available
+  // 1. Try authenticated local server endpoint if available
   try {
+    let authHeader = {};
+    if (supabase) {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (session?.access_token) authHeader = { Authorization: `Bearer ${session.access_token}` };
+    }
     await fetch('/api/approve-business', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeader },
       body: JSON.stringify({ type, id, userId: targetUserId })
     });
   } catch (e) {}
@@ -10410,6 +10816,17 @@ function openRaddiSubmissionModal() {
   }
   document.getElementById('modal-raddi-submission')?.classList.remove('hidden');
   injectDynamicGuidelines('scrap_weight', 'guidelines-scrap-weight');
+
+  const rerenderMatch = () => window.SecondShelfRouting?.renderMatchedRecyclersPreview?.();
+  ['raddi-weight-input', 'raddi-pickup-pin', 'raddi-paper-type', 'raddi-pickup-address'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el && !el.dataset.matchBound) {
+      el.addEventListener('input', rerenderMatch);
+      el.addEventListener('change', rerenderMatch);
+      el.dataset.matchBound = '1';
+    }
+  });
+  rerenderMatch();
 }
 
 function openSellActionSelector() {
