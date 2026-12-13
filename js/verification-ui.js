@@ -48,15 +48,26 @@ window.SecondShelfVerification = (function () {
     }
   }
 
+  const AI_TIER_PAYOUT_MAP = {
+    Excellent: 30,
+    'Very Good': 28,
+    Good: 25,
+    Fair: 20,
+    Poor: 15,
+    'Very Poor': 10
+  };
+  let lastScrapClassification = null;
+
   function gatherSubmissionImageSlots() {
     const form = document.getElementById('form-submit-book');
     if (!form) return [];
     const slotDefs = [
-      { inputName: 'book_photo_front', label: 'front_cover' },
-      { inputName: 'book_photo_back', label: 'back_cover' },
-      { inputName: 'book_photo_inside', label: 'inside_page' },
-      { inputName: 'book_photo_isbn', label: 'isbn_barcode' },
-      { inputName: 'book_photo_spine', label: 'book_spine' }
+      { inputName: 'book_photo_front', label: 'front_cover', multi: false },
+      { inputName: 'book_photo_back', label: 'back_cover', multi: false },
+      { inputName: 'book_photo_spine', label: 'book_spine', multi: false },
+      { inputName: 'book_photo_inside', label: 'inside_page', multi: true },
+      { inputName: 'book_photo_damage', label: 'damage_area', multi: false },
+      { inputName: 'book_photo_isbn', label: 'isbn_barcode', multi: false }
     ];
     const items = [];
     for (const def of slotDefs) {
@@ -64,8 +75,9 @@ window.SecondShelfVerification = (function () {
         items.push({ label: def.label, file: liveCapturedBlobs[def.label].file, is_live_camera: true });
       } else {
         const inp = form.querySelector(`[name="${def.inputName}"]`);
-        if (inp?.files?.[0]) {
-          items.push({ label: def.label, file: inp.files[0], is_live_camera: false });
+        if (inp?.files && inp.files.length > 0) {
+          const filesList = def.multi ? Array.from(inp.files).slice(0, 4) : [inp.files[0]];
+          filesList.forEach(f => items.push({ label: def.label, file: f, is_live_camera: false }));
         }
       }
     }
@@ -229,7 +241,7 @@ window.SecondShelfVerification = (function () {
       sha256s: (r.book_images || []).map(i => i.sha256_hash).filter(Boolean)
     }));
 
-    // Optional browser OCR on ISBN/front cover before calling Python
+    // Browser OCR on ISBN/front cover + optional multi-page inside pages (for page-sequence gap detection)
     let clientOcrText = '';
     let clientOcrEngine = 'none';
     const ocrCandidate = analyzedImages.find(i => i.label === 'isbn_barcode') || analyzedImages.find(i => i.label === 'front_cover');
@@ -239,20 +251,38 @@ window.SecondShelfVerification = (function () {
       clientOcrEngine = oRes.engine;
     }
 
+    const insideImages = analyzedImages.filter(i => i.label === 'inside_page').slice(0, 3);
+    const insideOcrTexts = [];
+    if (typeof window.Tesseract !== 'undefined') {
+      for (const inImg of insideImages) {
+        const r = await runBrowserTesseractOcr(inImg.dataUrl);
+        if (r.text) {
+          inImg.ocr_text = r.text;
+          insideOcrTexts.push(r.text);
+        }
+      }
+    }
+
     const payload = {
       title,
       author,
       isbn,
       edition,
       ocr_text: clientOcrText || null,
+      inside_ocr_texts: insideOcrTexts,
       original_price: mrp,
       copies,
       user_id: typeof state !== 'undefined' && state.currentUser ? state.currentUser.id : null,
-      images: analyzedImages.map(a => ({ label: a.label, base64_image: a.dataUrl, is_live_camera: a.is_live_camera })),
+      images: analyzedImages.map(a => ({
+        label: a.label,
+        base64_image: a.dataUrl,
+        is_live_camera: a.is_live_camera,
+        ocr_text: a.ocr_text || null
+      })),
       existing_listings: existingListings
     };
 
-    for (const endpoint of ['/api/ai/verify-book', `${getAiServiceUrl()}/verify-book`]) {
+    for (const endpoint of ['/api/ai/assess-book-condition', `${getAiServiceUrl()}/assess-book-condition`]) {
       try {
         const res = await fetch(endpoint, {
           method: 'POST',
@@ -266,7 +296,19 @@ window.SecondShelfVerification = (function () {
       } catch (e) {}
     }
 
-    // Pure-client fallback if Python AI microservice is not running locally (e.g. GitHub Pages static demo)
+    // Try authenticated Supabase Edge Function proxy if local Python AI endpoint wasn't reachable
+    if (!aiResponse && window.supabase) {
+      try {
+        const { data: efData, error: efErr } = await window.supabase.functions.invoke('ai-condition-assessment', {
+          body: payload
+        });
+        if (!efErr && efData?.ai_inspection) {
+          aiResponse = efData;
+        }
+      } catch (e) {}
+    }
+
+    // If real Python AI backend & Edge Function are unavailable, DO NOT invent/mock an AI condition score!
     if (!aiResponse) {
       const isbnCheck = S().validateIsbn(isbn);
       const ocrIsbns = S().extractIsbnsFromText(clientOcrText);
@@ -340,11 +382,31 @@ window.SecondShelfVerification = (function () {
         condition_assessment: {
           model_available: false,
           predicted_grade: null,
-          predicted_label: 'AI Service Offline (Start ai-service/app.py for CNN assessment)',
+          predicted_label: 'AI Vision Backend Offline — Start ai-service/app.py or set SECOND_SHELF_AI_URL',
           confidence: 0,
-          detected_issues: ['Browser fallback cannot run PyTorch CNN; book stall physical inspection applies.'],
+          detected_issues: ['AI Condition Assessment requires the Python Computer Vision service (never simulated in browser).'],
           limitations: ['AI model evaluates uploaded visible surfaces only and cannot inspect unphotographed pages.'],
           human_override_allowed: true
+        },
+        ai_inspection: {
+          ai_model_name: 'Unavailable (Python AI Service Offline)',
+          ai_model_version: 'offline',
+          assessment_status: 'service_unavailable',
+          user_message: 'Python AI computer vision service is not reachable from this browser session. Start ai-service/app.py locally or configure AI_SERVICE_URL / SECOND_SHELF_AI_URL.',
+          condition_score: null,
+          condition_category: null,
+          payout_percentage: null,
+          confidence_score: 0,
+          detected_defects: [],
+          pricing: {
+            reference_book_value: mrp > 0 ? mrp : null,
+            needs_price_verification: !(mrp > 0),
+            estimated_seller_amount: null,
+            explanation: 'Waiting for AI vision inspection (condition score cannot be invented without AI inference).'
+          },
+          fraud_screening: { flagged: dupMatches.length > 0, review_status: dupMatches.length > 0 ? 'AI Review Required' : 'pending', signals: [] },
+          review_status: dupMatches.length > 0 ? 'AI Review Required' : 'pending',
+          limitations: ['AI computer vision model not reached; manual stall inspection applies.']
         },
         image_quality: {
           per_image: analyzedImages,
@@ -360,14 +422,30 @@ window.SecondShelfVerification = (function () {
       };
     }
 
-    const valuation = buildExplainableValuation(
-      mrp || 500,
-      condition,
-      aiResponse.condition_assessment?.predicted_grade,
-      edition,
-      title,
-      copies
-    );
+    const insp = aiResponse.ai_inspection || {};
+    const valuation = insp.assessment_status === 'assessed'
+      ? {
+          original_price: insp.pricing?.reference_book_value || mrp,
+          copies,
+          effective_condition: insp.condition_category,
+          admin_cap_pct: insp.payout_percentage,
+          suggested_resale_amount: insp.pricing?.estimated_seller_amount ?? null,
+          estimated_range_min: insp.pricing?.estimated_seller_amount ? Number((insp.pricing.estimated_seller_amount * 0.9).toFixed(2)) : null,
+          estimated_range_max: insp.pricing?.estimated_seller_amount ?? null,
+          explanation: [
+            `AI Condition Score: ${insp.condition_score}/100 (${insp.condition_category}) → Payout Tier: ${insp.payout_percentage}%.`,
+            insp.pricing?.explanation || '',
+            insp.pricing?.negotiation_note || 'Final agreed amount is settled between seller and book stall owner.'
+          ]
+        }
+      : buildExplainableValuation(
+          mrp || 500,
+          condition,
+          aiResponse.condition_assessment?.predicted_grade,
+          edition,
+          title,
+          copies
+        );
 
     lastVerificationReport = {
       ...aiResponse,
@@ -381,97 +459,303 @@ window.SecondShelfVerification = (function () {
 
   function renderVerificationReportCard(container, rep) {
     const idv = rep.identity_verification || {};
-    const cond = rep.condition_assessment || {};
+    const insp = rep.ai_inspection || {};
     const qual = rep.image_quality || {};
     const dup = rep.duplicate_detection || {};
     const val = rep.valuation || {};
     const esc = S().escapeHtml;
 
+    if (insp.assessment_status === 'unable_to_assess') {
+      const failDetails = (insp.view_quality_checks || []).flatMap(q => q.warnings || []);
+      container.innerHTML = `
+        <div class="bg-rose-50 border-2 border-rose-300 rounded-xl p-4 space-y-2 text-xs text-rose-950">
+          <div class="font-black text-sm flex items-center gap-2">
+            <span>⛔</span> ${esc(insp.user_message || 'Unable to assess – upload clearer images.')}
+          </div>
+          <p class="text-[11px] text-rose-800">No condition score or payout estimate was invented because the uploaded photographs failed quality or visibility checks:</p>
+          <ul class="list-disc pl-4 text-[11px] text-rose-900 space-y-0.5">
+            ${failDetails.map(w => `<li>${esc(w)}</li>`).join('')}
+          </ul>
+        </div>
+      `;
+      return;
+    }
+
     const statusColors = {
-      verified: 'bg-emerald-100 text-emerald-900 border-emerald-300',
-      needs_manual_review: 'bg-amber-100 text-amber-900 border-amber-300',
-      mismatch_detected: 'bg-rose-100 text-rose-900 border-rose-300'
+      assessed: 'bg-emerald-100 text-emerald-900 border-emerald-300',
+      'AI Review Required': 'bg-rose-100 text-rose-900 border-rose-300',
+      service_unavailable: 'bg-amber-100 text-amber-900 border-amber-300'
     };
-    const badgeCls = statusColors[idv.verification_status] || statusColors.needs_manual_review;
+    const badgeCls = statusColors[insp.review_status] || statusColors.service_unavailable;
     const allQualWarnings = [
       ...(qual.within_submission_warnings || []),
       ...((qual.per_image || []).flatMap(q => q.warnings || []))
     ];
+    const defects = insp.detected_defects || [];
+    const fraudSignals = insp.fraud_screening?.signals || [];
 
     container.innerHTML = `
       <div class="bg-slate-50 border border-slate-300 rounded-xl p-4 space-y-3 text-xs">
         <div class="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
-          <div class="font-extrabold text-slate-900 flex items-center gap-1.5">
-            <span>🔍</span> Book Verification, AI Condition & Smart Valuation Report
+          <div>
+            <div class="font-extrabold text-slate-900 flex items-center gap-1.5">
+              <span>🤖</span> AI Image-Based Book Condition &amp; Dynamic Pricing Report
+            </div>
+            <div class="text-[10px] text-slate-500 font-mono">${esc(insp.ai_model_name || '')} ${insp.ai_model_version ? 'v' + esc(insp.ai_model_version) : ''}</div>
           </div>
           <span class="px-2.5 py-0.5 rounded-full text-[10px] font-black border ${badgeCls}">
-            ${esc((idv.verification_status || 'needs_manual_review').replace(/_/g, ' ').toUpperCase())} (${idv.confidence || 0}%)
+            ${esc((insp.review_status || 'pending').toUpperCase())}
           </span>
         </div>
 
+        ${insp.assessment_status === 'service_unavailable' ? `
+          <div class="bg-amber-50 border border-amber-300 p-3 rounded-lg text-amber-950 text-[11px]">
+            <strong>Python Computer Vision Service Not Reached:</strong> ${esc(insp.user_message)}
+          </div>
+        ` : `
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <div class="bg-white p-2.5 rounded-lg border">
+              <div class="text-[10px] font-bold text-slate-500">CONDITION SCORE</div>
+              <div class="text-xl font-black text-slate-900">${insp.condition_score ?? '-'}<span class="text-xs text-slate-400">/100</span></div>
+            </div>
+            <div class="bg-white p-2.5 rounded-lg border">
+              <div class="text-[10px] font-bold text-slate-500">AI CONDITION TIER</div>
+              <div class="text-base font-black text-emerald-800">${esc(insp.condition_category || '-')}</div>
+            </div>
+            <div class="bg-white p-2.5 rounded-lg border">
+              <div class="text-[10px] font-bold text-slate-500">PAYOUT % RULE</div>
+              <div class="text-base font-black text-indigo-800">${insp.payout_percentage ?? '-'}% of Ref Value</div>
+              ${insp.manual_review_note ? `<div class="text-[9px] text-rose-700 font-bold">${esc(insp.manual_review_note)}</div>` : ''}
+            </div>
+            <div class="bg-white p-2.5 rounded-lg border">
+              <div class="text-[10px] font-bold text-slate-500">AI CONFIDENCE</div>
+              <div class="text-base font-black text-slate-900">${insp.confidence_score ?? 0}%</div>
+            </div>
+          </div>
+        `}
+
+        ${fraudSignals.length > 0 ? `
+          <div class="bg-rose-50 border border-rose-300 p-3 rounded-lg text-rose-950 space-y-1">
+            <div class="font-bold">⚠️ Listing Held as "AI Review Required" (Pending Admin Inspection)</div>
+            <ul class="list-disc pl-4 text-[11px]">
+              ${fraudSignals.map(f => `<li>${esc(f.reason)}</li>`).join('')}
+            </ul>
+            <div class="text-[10px] text-rose-800 italic">${esc(insp.fraud_screening?.screening_disclaimer || '')}</div>
+          </div>
+        ` : ''}
+
         <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <!-- Detected Visual Defects & Regions -->
+          <div class="bg-white p-3 rounded-lg border border-slate-200 space-y-1.5">
+            <div class="font-bold text-slate-800">1. Detected Defects &amp; Image Regions (${defects.length})</div>
+            ${defects.length === 0
+              ? '<div class="text-emerald-700 text-[11px]">✓ No severe physical defects detected in visible photographs.</div>'
+              : `<ul class="list-disc pl-4 text-[11px] space-y-0.5 text-slate-700">
+                  ${defects.map(d => `<li><strong>${esc(d.label)}</strong> [${esc(d.severity)} • ${d.confidence}%] on <em>${esc(d.view)}</em>${d.region_box_pct ? ` (box: ${d.region_box_pct.join(',')}%)` : ''}</li>`).join('')}
+                </ul>`}
+            <div class="text-[10px] text-amber-800 bg-amber-50 p-1.5 rounded border border-amber-200">
+              <strong>Limitations:</strong> ${esc((insp.limitations || []).join(' '))}
+            </div>
+          </div>
+
           <!-- ISBN & Identity -->
           <div class="bg-white p-3 rounded-lg border border-slate-200 space-y-1.5">
-            <div class="font-bold text-slate-800">1. ISBN & Metadata Check</div>
+            <div class="font-bold text-slate-800">2. ISBN &amp; Metadata Check</div>
             <div>ISBN: <strong>${esc(idv.isbn?.cleaned || 'Not provided')}</strong>
               ${idv.isbn?.valid ? '<span class="text-emerald-700 font-bold ml-1">✓ Checksum Valid</span>' : '<span class="text-rose-700 font-bold ml-1">✗ Invalid / Missing</span>'}
             </div>
-            <div>OCR Engine: <span class="font-mono text-[11px]">${esc(idv.ocr_engine || 'none')}</span></div>
             <div>Title Similarity: <strong>${idv.similarity?.title_similarity ?? 0}%</strong> | Author Similarity: <strong>${idv.similarity?.author_similarity ?? 0}%</strong></div>
             ${(idv.mismatches || []).length > 0 ? `<div class="text-rose-700 font-semibold">⚠ Mismatches: ${esc(idv.mismatches.join('; '))}</div>` : ''}
             ${(idv.missing_fields || []).length > 0 ? `<div class="text-amber-800">Missing / Uncertain: ${esc(idv.missing_fields.join('; '))}</div>` : ''}
-            <div class="text-[10px] text-slate-500 italic">${esc(idv.policy_note || '')}</div>
-          </div>
-
-          <!-- AI Condition CNN -->
-          <div class="bg-white p-3 rounded-lg border border-slate-200 space-y-1.5">
-            <div class="font-bold text-slate-800">2. AI Visual Condition Prediction</div>
-            <div>Predicted Grade: <strong>${esc(cond.predicted_label || 'Awaiting AI')}</strong>
-              ${cond.confidence ? `<span class="text-emerald-800 font-bold ml-1">(${cond.confidence}%)</span>` : ''}
-            </div>
-            <div>Detected Issues: <span class="text-slate-700">${esc((cond.detected_issues || []).join('; '))}</span></div>
-            <div class="text-[10px] text-amber-800 bg-amber-50 p-1.5 rounded border border-amber-200">
-              ${esc((cond.limitations || []).join(' '))}
-            </div>
           </div>
         </div>
 
         <!-- Quality & Live Camera Evidence -->
         <div class="bg-white p-3 rounded-lg border border-slate-200 space-y-1">
-          <div class="font-bold text-slate-800">3. Image Quality & Hash Analysis (${(qual.per_image || []).length} photos, ${qual.live_camera_count || 0} live camera)</div>
+          <div class="font-bold text-slate-800">3. Image Quality &amp; Hash Analysis (${(qual.per_image || []).length} photos, ${qual.live_camera_count || 0} live camera)</div>
           ${allQualWarnings.length > 0
             ? `<div class="text-amber-800 font-medium">⚠ ${esc(allQualWarnings.join(' | '))}</div>`
-            : '<div class="text-emerald-700 font-semibold">✓ Resolution, focus sharpness, and lighting checks passed.</div>'}
-          <div class="text-[10px] text-slate-500">${esc(qual.live_camera_note || '')}</div>
+            : '<div class="text-emerald-700 font-semibold">✓ Resolution, sharpness, and lighting checks passed.</div>'}
         </div>
 
-        <!-- Duplicate Detection -->
         ${dup.is_potential_duplicate ? `
           <div class="bg-amber-50 p-3 rounded-lg border border-amber-300 space-y-1 text-amber-950">
-            <div class="font-bold">4. Duplicate Alert Flagged (${dup.matches.length} potential match(es) — Not Auto-Rejected)</div>
-            <div class="text-[11px]">${esc(dup.matches.map(m => `${m.matched_request_number || 'Listing'}: ${m.reasons.join(', ')}${m.legitimate_multi_copy_possible ? ' [Possible legitimate extra copy]' : ''}`).join(' | '))}</div>
+            <div class="font-bold">4. Duplicate / Multi-Copy Review Alert (${dup.matches.length} match(es))</div>
+            <div class="text-[11px]">${esc(dup.matches.map(m => `${m.matched_request_number || 'Listing'}: ${m.reasons.join(', ')}`).join(' | '))}</div>
           </div>
         ` : ''}
 
-        <!-- Explainable Valuation -->
+        <!-- Dynamic AI Pricing -->
         <div class="bg-emerald-50 p-3 rounded-lg border border-emerald-200 space-y-1">
-          <div class="flex items-center justify-between">
-            <span class="font-bold text-emerald-950">5. Explainable Smart Valuation Estimate</span>
-            <span class="font-black text-emerald-900">Suggested: ₹${val.suggested_resale_amount} (Range: ₹${val.estimated_range_min} – ₹${val.estimated_range_max})</span>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="font-bold text-emerald-950">5. Dynamic AI Price Estimate</span>
+            ${insp.pricing?.needs_price_verification
+              ? '<span class="font-black text-amber-800">Verify Reference Book Value to compute ₹ payout</span>'
+              : `<span class="font-black text-emerald-900">Estimated Seller Payout: ${val.suggested_resale_amount != null ? '₹' + val.suggested_resale_amount : 'Awaiting AI Assessment'}</span>`}
           </div>
+          ${insp.pricing?.ocr_detected_mrp_hint ? `<div class="text-[10px] text-slate-600">OCR saw printed price hint: ₹${insp.pricing.ocr_detected_mrp_hint} (seller confirmation required).</div>` : ''}
           <ul class="list-disc pl-4 text-[11px] text-emerald-900 space-y-0.5">
-            ${(val.explanation || []).map(line => `<li>${esc(line)}</li>`).join('')}
+            ${(val.explanation || []).filter(Boolean).map(line => `<li>${esc(line)}</li>`).join('')}
           </ul>
         </div>
+      </div>
+    `;
+  }
 
-        ${idv.manual_review_required ? `
-          <label class="flex items-center gap-2 bg-white p-2.5 rounded-lg border border-amber-300 cursor-pointer">
-            <input type="checkbox" id="book-manual-review-confirm" checked class="rounded text-emerald-700" />
-            <span class="text-[11px] text-slate-800 font-semibold">
-              OCR / Metadata requires human verification — I confirm the typed details match the book and submit for Stall / Admin review.
-            </span>
-          </label>
-        ` : ''}
+  async function classifyUploadedScrapPhoto() {
+    const inp = document.getElementById('raddi-photo-input');
+    const panel = document.getElementById('scrap-ai-classification-panel');
+    if (!inp?.files?.[0] || !panel) return;
+    panel.classList.remove('hidden');
+    panel.innerHTML = '<div class="text-xs text-slate-600 p-2">Running AI Scrap Material Classifier (category only, never estimates weight)...</div>';
+    const analyzed = await S().analyzeFileInBrowser(inp.files[0], 'scrap_photo');
+    let resData = null;
+    for (const ep of ['/api/ai/classify-scrap', `${getAiServiceUrl()}/classify-scrap`]) {
+      try {
+        const r = await fetch(ep, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ base64_image: analyzed.dataUrl })
+        });
+        if (r.ok) { resData = await r.json(); break; }
+      } catch (e) {}
+    }
+    const esc = S().escapeHtml;
+    if (!resData || !resData.model_available) {
+      lastScrapClassification = null;
+      panel.innerHTML = '<div class="text-xs bg-amber-50 border border-amber-200 p-2.5 rounded-lg text-amber-900">AI Scrap Material Classifier is offline locally; select your paper category manually above.</div>';
+      return;
+    }
+    lastScrapClassification = resData;
+    panel.innerHTML = `
+      <div class="bg-emerald-50 border border-emerald-300 rounded-lg p-3 text-xs space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span><strong>AI Material Prediction:</strong> ${esc(resData.predicted_category)} (${resData.confidence}% confidence)</span>
+          <select id="scrap-ai-manual-override" class="p-1 border rounded text-[11px] bg-white">
+            <option value="">Accept AI Prediction</option>
+            <option value="Newspaper">Override: Newspaper</option>
+            <option value="Books and Notebooks">Override: Books and Notebooks</option>
+            <option value="Cardboard">Override: Cardboard</option>
+            <option value="Waste Paper">Override: Waste Paper</option>
+            <option value="Mixed Paper">Override: Mixed Paper</option>
+          </select>
+        </div>
+        <div class="text-[10px] text-amber-900 font-semibold">${esc(resData.weight_warning)}</div>
+      </div>
+    `;
+  }
+
+  function getLastScrapClassification() {
+    const override = document.getElementById('scrap-ai-manual-override')?.value || null;
+    if (!lastScrapClassification) return null;
+    return { ...lastScrapClassification, manual_override: override };
+  }
+
+  async function acceptOrDisputeAiEstimate(reqId, action) {
+    if (!window.supabase || !reqId) return;
+    let reason = null;
+    if (action === 'disputed') {
+      reason = prompt('Why are you disputing this AI price/condition estimate? (e.g., actual book condition is better):');
+      if (!reason || !reason.trim()) return;
+    }
+    await window.supabase.from('book_requests').update({
+      price_dispute_status: action,
+      price_dispute_reason: reason ? reason.trim() : null
+    }).eq('id', reqId);
+    if (action === 'disputed') {
+      await window.supabase.from('notifications').insert([{
+        user_id: MASTER_ADMIN_ID,
+        title: '⚖️ Seller Disputed AI Condition / Price Estimate',
+        message: `Book ID ${reqId.slice(0, 8)} estimate disputed by seller: ${reason.trim()}`,
+        notification_type: 'ai_dispute',
+        reference_id: reqId
+      }]).then(() => {}, () => {});
+    }
+    if (typeof showToast === 'function') showToast(action === 'accepted' ? 'AI estimate confirmed! Approved book stalls can make offers.' : 'AI estimate dispute recorded for Stall & Admin review.', 'success');
+    if (typeof refreshRequestsAndOffers === 'function') await refreshRequestsAndOffers();
+    if (typeof openCurrentRoleDashboard === 'function') openCurrentRoleDashboard();
+  }
+
+  async function submitSellerAiFlagAppeal(reqId) {
+    const reason = prompt('Explain why this "AI Review Required" flag is incorrect and provide verification context:');
+    if (!reason || !reason.trim() || !window.supabase) return;
+    await window.supabase.from('book_verifications').update({
+      review_status: 'appealed',
+      user_appeal_reason: reason.trim(),
+      user_appealed_at: new Date().toISOString()
+    }).eq('request_id', reqId);
+    await window.supabase.from('book_requests').update({ ai_review_status: 'appealed' }).eq('id', reqId);
+    await window.supabase.from('notifications').insert([{
+      user_id: MASTER_ADMIN_ID,
+      title: '⚖️ Seller Appealed AI Screening Flag',
+      message: `Listing ${reqId.slice(0, 8)} appeal submitted: ${reason.trim()}`,
+      notification_type: 'ai_appeal',
+      reference_id: reqId
+    }]).then(() => {}, () => {});
+    if (typeof showToast === 'function') showToast('Appeal submitted to Administrator for review.', 'success');
+    if (typeof refreshRequestsAndOffers === 'function') await refreshRequestsAndOffers();
+    if (typeof openCurrentRoleDashboard === 'function') openCurrentRoleDashboard();
+  }
+
+  async function openAiInspectionDetailModal(reqId) {
+    const body = document.getElementById('modal-ai-inspection-detail-body');
+    const modal = document.getElementById('modal-ai-inspection-detail');
+    if (!body || !modal) return;
+    modal.classList.remove('hidden');
+    body.innerHTML = '<div class="p-4 text-xs text-slate-500">Loading AI inspection report and image region overlays...</div>';
+
+    const req = ((typeof state !== 'undefined' && state.bookRequests) || []).find(b => b.id === reqId);
+    let verif = null;
+    if (window.supabase) {
+      const { data } = await window.supabase.from('book_verifications').select('*').eq('request_id', reqId).maybeSingle();
+      verif = data;
+    }
+    const esc = S().escapeHtml;
+    const defects = verif?.detected_defects || [];
+    const imgs = (req?.book_images || []);
+    const score = verif?.condition_score ?? req?.ai_condition_score;
+    const cat = verif?.condition_category ?? req?.ai_condition_category;
+    const payoutPct = verif?.payout_percentage ?? req?.ai_payout_percentage;
+    const estAmt = verif?.estimated_seller_amount ?? req?.ai_estimated_amount ?? req?.total_estimated_payout;
+    const fraudSigs = verif?.fraud_signals || [];
+
+    body.innerHTML = `
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        <div class="bg-slate-50 p-2.5 rounded-lg border"><div class="text-[10px] text-slate-500">SCORE</div><div class="text-lg font-black">${score ?? '-'} / 100</div></div>
+        <div class="bg-slate-50 p-2.5 rounded-lg border"><div class="text-[10px] text-slate-500">CATEGORY</div><div class="text-sm font-black text-emerald-800">${esc(cat || req?.book_condition || '-')}</div></div>
+        <div class="bg-slate-50 p-2.5 rounded-lg border"><div class="text-[10px] text-slate-500">PAYOUT % RULE</div><div class="text-sm font-black text-indigo-800">${payoutPct ?? req?.max_valuation_pct ?? '-'}%</div></div>
+        <div class="bg-slate-50 p-2.5 rounded-lg border"><div class="text-[10px] text-slate-500">EST. SELLER AMT</div><div class="text-sm font-black text-amber-700">${estAmt != null ? '₹' + estAmt : 'Verify Ref Value'}</div></div>
+      </div>
+
+      ${fraudSigs.length > 0 ? `
+        <div class="bg-rose-50 border border-rose-300 p-3 rounded-lg text-rose-950">
+          <strong>Suspicious Screening Flags:</strong> ${esc(fraudSigs.map(s => s.reason).join('; '))}
+        </div>
+      ` : ''}
+
+      <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+        ${imgs.length === 0 ? '<div class="col-span-full text-slate-500">No photographs attached.</div>' : imgs.map(im => {
+          const viewDefects = defects.filter(d => d.view === im.image_type && Array.isArray(d.region_box_pct));
+          return `
+            <div class="border rounded-lg p-2 bg-slate-50 space-y-1">
+              <div class="text-[10px] font-bold uppercase text-slate-600">${esc(im.image_type)}${im.is_live_camera ? ' • Live Cam' : ''}</div>
+              <div class="relative w-full h-36 bg-slate-200 rounded overflow-hidden">
+                <img src="${im.image_url}" alt="${esc(im.image_type)}" class="w-full h-full object-contain" />
+                ${viewDefects.map(vd => {
+                  const [x, y, w, h] = vd.region_box_pct;
+                  return `<div title="${esc(vd.label)} (${vd.severity})" style="position:absolute;left:${x}%;top:${y}%;width:${w}%;height:${h}%;border:2px solid #e11d48;background:rgba(225,29,72,0.12);pointer-events:auto;"></div>`;
+                }).join('')}
+              </div>
+              ${viewDefects.length > 0 ? `<div class="text-[10px] text-rose-700 font-semibold">${esc(viewDefects.map(d => d.label).join(', '))}</div>` : '<div class="text-[10px] text-emerald-700">No overlay boxes flagged</div>'}
+            </div>
+          `;
+        }).join('')}
+      </div>
+
+      <div class="bg-white border rounded-lg p-3 space-y-1">
+        <div class="font-bold text-slate-800">Detailed Defect &amp; Limitation Breakdown</div>
+        ${defects.length === 0 ? '<div class="text-emerald-700">No significant visible defects detected.</div>' : `<ul class="list-disc pl-4 space-y-0.5">${defects.map(d => `<li><strong>${esc(d.label)}</strong> — Severity: ${esc(d.severity)} (${d.confidence}% conf) on ${esc(d.view)}</li>`).join('')}</ul>`}
+        ${verif?.admin_decision ? `<div class="mt-2 p-2 rounded bg-blue-50 text-blue-900"><strong>Admin Decision (${esc(verif.admin_decision)}):</strong> ${esc(verif.admin_decision_reason || '')}</div>` : ''}
       </div>
     `;
   }
@@ -481,9 +765,11 @@ window.SecondShelfVerification = (function () {
     if (!req) return;
     document.getElementById('inspect-req-id').value = reqId;
     document.getElementById('inspect-book-title').textContent = `${req.title} (${req.request_number})`;
-    document.getElementById('inspect-ai-summary').textContent = req.ai_condition_grade
-      ? `AI Grade ${req.ai_condition_grade} (${req.ai_condition_label || ''}) — ${req.ai_condition_confidence || 0}% confidence. Issues: ${(req.ai_detected_issues || []).join(', ')}`
-      : `Seller declared: ${req.book_condition} (No AI grade attached)`;
+    document.getElementById('inspect-ai-summary').textContent = req.ai_condition_category
+      ? `AI Condition: ${req.ai_condition_category} (${req.ai_condition_score ?? '-'}/100 • Payout ${req.ai_payout_percentage ?? '-'}% = ₹${req.ai_estimated_amount ?? '-'}) — ${req.ai_confidence_score ?? req.ai_condition_confidence ?? 0}% confidence. Issues: ${(req.ai_detected_issues || []).join(', ') || 'None'}`
+      : req.ai_condition_grade
+        ? `AI Grade ${req.ai_condition_grade} (${req.ai_condition_label || ''}) — ${req.ai_condition_confidence || 0}% confidence. Issues: ${(req.ai_detected_issues || []).join(', ')}`
+        : `Seller note: ${req.book_condition} (No AI score attached yet)`;
     document.getElementById('inspect-final-condition').value = req.stall_final_condition || req.book_condition || 'Good';
     document.getElementById('inspect-notes').value = req.stall_inspection_notes || '';
     document.getElementById('modal-stall-inspect')?.classList.remove('hidden');
@@ -527,20 +813,32 @@ window.SecondShelfVerification = (function () {
   function resetCapturedState() {
     Object.keys(liveCapturedBlobs).forEach(k => delete liveCapturedBlobs[k]);
     lastVerificationReport = null;
+    lastScrapClassification = null;
     document.querySelectorAll('[id^="cam-badge-"]').forEach(el => el.classList.add('hidden'));
     const rp = document.getElementById('book-verification-report-panel');
     if (rp) {
       rp.innerHTML = '';
       rp.classList.add('hidden');
     }
+    const sp = document.getElementById('scrap-ai-classification-panel');
+    if (sp) {
+      sp.innerHTML = '';
+      sp.classList.add('hidden');
+    }
   }
 
   return {
+    AI_TIER_PAYOUT_MAP,
     gatherSubmissionImageSlots,
     openLiveCameraCapture,
     stopLiveCamera,
     captureLiveCameraFrame,
     runFullBookVerificationPreview,
+    classifyUploadedScrapPhoto,
+    getLastScrapClassification,
+    acceptOrDisputeAiEstimate,
+    submitSellerAiFlagAppeal,
+    openAiInspectionDetailModal,
     uploadToStorageBucket,
     buildExplainableValuation,
     openStallInspectionModal,

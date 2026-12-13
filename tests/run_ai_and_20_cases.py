@@ -32,7 +32,7 @@ from torch.utils.data import DataLoader  # noqa: E402
 
 def make_synthetic_book_image(cls_folder: str, seed: int) -> Image.Image:
     arr = _render_synthetic_book_image(cls_folder, random.Random(seed), np.random.default_rng(seed))
-    return Image.fromarray(arr)
+    return Image.fromarray(arr).resize((256, 256), Image.Resampling.BICUBIC)
 
 
 def img_to_b64(img: Image.Image) -> str:

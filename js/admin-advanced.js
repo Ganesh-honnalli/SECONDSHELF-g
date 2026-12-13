@@ -114,12 +114,16 @@ window.SecondShelfAdminAdvanced = (function () {
   }
 
   async function renderBookVerificationAdminTab(container) {
-    container.innerHTML = '<div class="p-6 text-xs text-slate-500">Loading Book Verification Queue, AI Condition Predictions & Duplicate Alerts...</div>';
+    container.innerHTML = '<div class="p-6 text-xs text-slate-500">Loading Flagged AI Inspections, Condition Scores & Duplicate Alerts...</div>';
     let verifications = [];
     let duplicates = [];
     if (window.supabase) {
       try {
-        const { data: v } = await window.supabase.from('book_verifications').select('*, book_requests(request_number, title, author, isbn, book_condition, status)').order('created_at', { ascending: false }).limit(50);
+        const { data: v } = await window.supabase
+          .from('book_verifications')
+          .select('*, book_requests(request_number, user_id, title, author, isbn, original_price, total_estimated_payout, ai_condition_score, ai_condition_category, ai_payout_percentage, ai_estimated_amount, ai_review_status, status)')
+          .order('created_at', { ascending: false })
+          .limit(50);
         verifications = v || [];
       } catch (e) {}
       try {
@@ -128,39 +132,83 @@ window.SecondShelfAdminAdvanced = (function () {
       } catch (e) {}
     }
 
+    // Prioritize flagged / appealed inspections at the top of the Admin queue
+    verifications.sort((a, b) => {
+      const pA = ['AI Review Required', 'appealed'].includes(a.review_status) ? 0 : 1;
+      const pB = ['AI Review Required', 'appealed'].includes(b.review_status) ? 0 : 1;
+      return pA - pB;
+    });
+
     const esc = S().escapeHtml;
+    const offers = (typeof state !== 'undefined' && state.bookOffers) || [];
     container.innerHTML = `
       <div class="space-y-6">
         <div class="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
-          <h3 class="font-extrabold text-base text-slate-900">📚 Book Verification Queue & AI vs Human Condition Log (${verifications.length})</h3>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="font-extrabold text-base text-slate-900">🤖 Admin AI Inspection Screening, Scoring &amp; Override Console (${verifications.length})</h3>
+              <p class="text-xs text-slate-500">Inspect photos &amp; AI findings, approve/reject/request new photos, or override inaccurate AI assessments with a recorded reason.</p>
+            </div>
+            <span class="bg-rose-100 text-rose-900 font-bold text-xs px-2.5 py-1 rounded-full">
+              ${verifications.filter(v => ['AI Review Required', 'appealed'].includes(v.review_status)).length} Flagged / Appealed
+            </span>
+          </div>
           ${verifications.length === 0 ? `
-            <div class="p-6 text-center text-xs text-slate-500 bg-slate-50 rounded-xl border border-dashed">No OCR/AI verification records stored yet. Submit a book with "Scan & Verify Book" to populate live queue records.</div>
+            <div class="p-6 text-center text-xs text-slate-500 bg-slate-50 rounded-xl border border-dashed">No AI inspection records stored yet. Submit a book with photographs to populate live inspection logs.</div>
           ` : `
-            <div class="overflow-x-auto">
-              <table class="w-full text-left text-xs border">
-                <thead class="bg-slate-100 font-bold">
-                  <tr>
-                    <th class="p-2.5">Book Request</th>
-                    <th class="p-2.5">ISBN Valid?</th>
-                    <th class="p-2.5">Verification Status</th>
-                    <th class="p-2.5">AI Condition</th>
-                    <th class="p-2.5">Human Override</th>
-                    <th class="p-2.5">Mismatches / Notes</th>
-                  </tr>
-                </thead>
-                <tbody class="divide-y">
-                  ${verifications.map(v => `
-                    <tr>
-                      <td class="p-2.5 font-bold">${esc(v.book_requests?.request_number || v.request_id)} — ${esc(v.book_requests?.title || '')}</td>
-                      <td class="p-2.5">${v.isbn_valid ? '✓ Valid' : '✗ Invalid/Missing'} (${esc(v.submitted_isbn || v.extracted_isbn || '-')})</td>
-                      <td class="p-2.5 font-bold">${esc(v.verification_status)}</td>
-                      <td class="p-2.5">${esc(v.ai_condition_prediction || '-')} (${v.ai_confidence || 0}%)</td>
-                      <td class="p-2.5">${esc(v.human_override_condition || 'Pending inspection')}</td>
-                      <td class="p-2.5 text-[11px] text-rose-700">${esc((v.mismatches || []).join('; ') || 'None')}</td>
-                    </tr>
-                  `).join('')}
-                </tbody>
-              </table>
+            <div class="space-y-3">
+              ${verifications.map(v => {
+                const br = v.book_requests || {};
+                const relOffers = offers.filter(o => o.request_id === v.request_id);
+                const latestOffer = relOffers[0];
+                const isFlagged = ['AI Review Required', 'appealed'].includes(v.review_status);
+                const defects = v.detected_defects || [];
+                const fraudSigs = v.fraud_signals || [];
+                return `
+                  <div class="border rounded-xl p-4 ${isFlagged ? 'bg-rose-50/50 border-rose-300' : 'bg-slate-50 border-slate-200'} space-y-3 text-xs">
+                    <div class="flex flex-wrap items-start justify-between gap-2 border-b pb-2">
+                      <div>
+                        <span class="font-black text-slate-900">${esc(br.request_number || v.request_id?.slice(0, 8))} — ${esc(br.title || 'Book')}</span>
+                        <div class="text-[11px] text-slate-600">
+                          Model: <span class="font-mono">${esc(v.ai_model_name || 'CNN')} (${esc(v.ai_model_version || '-')})</span> •
+                          Score: <strong>${v.condition_score ?? br.ai_condition_score ?? '-'}/100 (${esc(v.condition_category || br.ai_condition_category || '-')})</strong> •
+                          Payout: <strong>${v.payout_percentage ?? br.ai_payout_percentage ?? '-'}%</strong>
+                          ${v.reference_book_value ? ` of ₹${v.reference_book_value} = ₹${v.estimated_seller_amount ?? '-'}` : ''}
+                          ${latestOffer ? ` | Negotiated Stall Offer: <strong class="text-emerald-800">₹${latestOffer.counter_amount || latestOffer.offered_amount}</strong>` : ''}
+                        </div>
+                      </div>
+                      <div class="flex items-center gap-2">
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-black border ${isFlagged ? 'bg-rose-100 text-rose-900 border-rose-300' : 'bg-emerald-100 text-emerald-900 border-emerald-300'}">${esc(v.review_status || 'assessed')}</span>
+                        <button type="button" onclick="window.SecondShelfVerification?.openAiInspectionDetailModal('${v.request_id}')" class="bg-slate-800 text-white px-2.5 py-1 rounded text-[11px] font-bold">Inspect Photos &amp; Regions</button>
+                      </div>
+                    </div>
+
+                    ${fraudSigs.length > 0 ? `<div class="text-rose-800 font-semibold">🚩 Screening Flags: ${esc(fraudSigs.map(s => s.reason).join('; '))}</div>` : ''}
+                    ${v.user_appeal_reason ? `<div class="bg-amber-50 border border-amber-300 p-2 rounded text-amber-950"><strong>⚖️ Seller Appeal:</strong> ${esc(v.user_appeal_reason)}</div>` : ''}
+                    ${defects.length > 0 ? `<div class="text-[11px] text-slate-700">Defects: ${esc(defects.map(d => `${d.label} (${d.severity})`).join(' • '))}</div>` : ''}
+
+                    <div class="grid grid-cols-1 sm:grid-cols-5 gap-2 items-center pt-1">
+                      <select id="admin-corr-cat-${v.id}" class="p-1.5 border rounded bg-white">
+                        <option value="">Keep AI Category (${esc(v.condition_category || 'Good')})</option>
+                        <option value="Excellent">Correct → Excellent (30%)</option>
+                        <option value="Very Good">Correct → Very Good (28%)</option>
+                        <option value="Good">Correct → Good (25%)</option>
+                        <option value="Fair">Correct → Fair (20%)</option>
+                        <option value="Poor">Correct → Poor (15%)</option>
+                        <option value="Very Poor">Correct → Very Poor (10%)</option>
+                      </select>
+                      <input id="admin-corr-score-${v.id}" type="number" min="0" max="100" step="1" placeholder="Override Score (0-100)" class="p-1.5 border rounded bg-white" />
+                      <input id="admin-dec-reason-${v.id}" type="text" placeholder="Mandatory Admin reason for decision/override..." class="sm:col-span-2 p-1.5 border rounded bg-white" />
+                      <div class="flex flex-wrap gap-1">
+                        <button type="button" onclick="window.SecondShelfAdminAdvanced.adminReviewBookInspection('${v.id}', '${v.request_id}', '${br.user_id || ''}', 'approved', ${br.original_price || v.reference_book_value || 0})" class="bg-emerald-600 text-white px-2 py-1 rounded font-bold">Approve</button>
+                        <button type="button" onclick="window.SecondShelfAdminAdvanced.adminReviewBookInspection('${v.id}', '${v.request_id}', '${br.user_id || ''}', 'new_photos_requested', ${br.original_price || v.reference_book_value || 0})" class="bg-amber-600 text-white px-2 py-1 rounded font-bold">Req Photos</button>
+                        <button type="button" onclick="window.SecondShelfAdminAdvanced.adminReviewBookInspection('${v.id}', '${v.request_id}', '${br.user_id || ''}', 'rejected', ${br.original_price || v.reference_book_value || 0})" class="bg-rose-700 text-white px-2 py-1 rounded font-bold">Reject</button>
+                        <button type="button" onclick="window.SecondShelfAdminAdvanced.adminReviewBookInspection('${v.id}', '${v.request_id}', '${br.user_id || ''}', 'ai_corrected', ${br.original_price || v.reference_book_value || 0})" class="bg-indigo-700 text-white px-2 py-1 rounded font-bold">Override AI</button>
+                      </div>
+                    </div>
+                  </div>
+                `;
+              }).join('')}
             </div>
           `}
         </div>
@@ -188,6 +236,85 @@ window.SecondShelfAdminAdvanced = (function () {
         </div>
       </div>
     `;
+  }
+
+  async function adminReviewBookInspection(verifId, reqId, sellerUserId, action, refPrice) {
+    if (!window.supabase) return;
+    const reason = document.getElementById(`admin-dec-reason-${verifId}`)?.value?.trim();
+    if (!reason) {
+      if (typeof showToast === 'function') showToast('Please enter a recorded reason before saving an Admin AI decision.', 'error');
+      return;
+    }
+
+    const corrCat = document.getElementById(`admin-corr-cat-${verifId}`)?.value || '';
+    const corrScoreRaw = document.getElementById(`admin-corr-score-${verifId}`)?.value;
+    const payoutTable = { Excellent: 30, 'Very Good': 28, Good: 25, Fair: 20, Poor: 15, 'Very Poor': 10 };
+
+    const reviewStatusMap = {
+      approved: 'admin_approved',
+      rejected: 'admin_rejected',
+      new_photos_requested: 'new_photos_requested',
+      ai_corrected: 'admin_approved'
+    };
+    const nextReviewStatus = reviewStatusMap[action] || 'admin_approved';
+
+    const verifUpdates = {
+      admin_decision: action,
+      admin_decision_reason: reason,
+      admin_decided_by: state.currentUser?.id || null,
+      admin_decided_at: new Date().toISOString(),
+      review_status: nextReviewStatus
+    };
+    const reqUpdates = { ai_review_status: nextReviewStatus };
+    if (action === 'rejected') reqUpdates.status = 'Rejected';
+
+    if (action === 'ai_corrected' && (corrCat || corrScoreRaw)) {
+      if (corrCat) {
+        const newPct = payoutTable[corrCat] ?? 20;
+        verifUpdates.condition_category = corrCat;
+        verifUpdates.payout_percentage = newPct;
+        reqUpdates.ai_condition_category = corrCat;
+        reqUpdates.ai_payout_percentage = newPct;
+        reqUpdates.max_valuation_pct = newPct;
+        if (refPrice > 0) {
+          const est = Number(((refPrice * newPct) / 100).toFixed(2));
+          verifUpdates.estimated_seller_amount = est;
+          reqUpdates.ai_estimated_amount = est;
+          reqUpdates.total_estimated_payout = est;
+        }
+      }
+      if (corrScoreRaw !== '' && !isNaN(parseFloat(corrScoreRaw))) {
+        const sc = Math.max(0, Math.min(100, parseFloat(corrScoreRaw)));
+        verifUpdates.condition_score = sc;
+        reqUpdates.ai_condition_score = sc;
+      }
+    }
+
+    await window.supabase.from('book_verifications').update(verifUpdates).eq('id', verifId);
+    await window.supabase.from('book_requests').update(reqUpdates).eq('id', reqId);
+
+    // Immutable Admin Audit Log entry
+    await window.supabase.from('admin_audit_logs').insert([{
+      admin_id: state.currentUser?.id || null,
+      action: `ai_inspection_${action}`,
+      target_type: 'book_verifications',
+      target_id: verifId,
+      details: { request_id: reqId, decision: action, reason, corrected_category: corrCat || null, corrected_score: corrScoreRaw || null }
+    }]);
+
+    if (sellerUserId) {
+      await window.supabase.from('notifications').insert([{
+        user_id: sellerUserId,
+        title: `Admin Reviewed AI Inspection (${action.replace(/_/g, ' ')})`,
+        message: `Reason: ${reason}`,
+        notification_type: 'admin_ai_review',
+        reference_id: reqId
+      }]).then(() => {}, () => {});
+    }
+
+    if (typeof showToast === 'function') showToast(`Admin decision (${action}) recorded and audited.`, 'success');
+    if (typeof refreshRequestsAndOffers === 'function') await refreshRequestsAndOffers();
+    if (typeof setAdminTab === 'function') setAdminTab('book-verification');
   }
 
   async function resolveDuplicateAlert(alertId, status) {
@@ -373,6 +500,7 @@ window.SecondShelfAdminAdvanced = (function () {
     computeEnvironmentalImpactStats,
     renderEnvironmentalImpactTab,
     renderBookVerificationAdminTab,
+    adminReviewBookInspection,
     resolveDuplicateAlert,
     renderSecurityAlertsAdminTab,
     addDisposableDomain,

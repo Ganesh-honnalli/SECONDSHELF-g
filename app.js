@@ -5026,53 +5026,68 @@ async function handleBookSubmit(event) {
 
   const reqNumber = 'BOK-' + new Date().getFullYear() + '-' + Math.floor(1000 + Math.random() * 9000);
 
-  // Run / reuse AI verification + Multi-Image + pHash + Quality + Live Camera pipeline
-  let verReport = window.SecondShelfVerification?.getLastReport?.() || null;
-  if (!verReport && window.SecondShelfVerification?.runFullBookVerificationPreview) {
-    verReport = await window.SecondShelfVerification.runFullBookVerificationPreview();
+  // Run fresh AI verification + Condition Assessment (do NOT treat user dropdown as AI result)
+  let verReport = window.SecondShelfVerification?.runFullBookVerificationPreview
+    ? await window.SecondShelfVerification.runFullBookVerificationPreview()
+    : (window.SecondShelfVerification?.getLastReport?.() || null);
+
+  const aiInsp = verReport?.ai_inspection || {};
+  if (aiInsp.assessment_status === 'unable_to_assess') {
+    showToast(aiInsp.user_message || 'Unable to assess – upload clearer images.', 'error');
+    return;
   }
 
   const slotItems = window.SecondShelfVerification?.gatherSubmissionImageSlots?.() || [];
+  if (slotItems.length === 0) {
+    showToast('Please upload clear photographs of the book (Front Cover, Back Cover, Spine & Inside Pages).', 'error');
+    return;
+  }
   const analyzedMap = {};
   (verReport?.analyzedImages || []).forEach(a => { analyzedMap[a.label] = a; });
 
   const uploadedImages = [];
-  if (slotItems.length > 0) {
-    for (const sItem of slotItems) {
-      const storageUrl = await window.SecondShelfVerification?.uploadToStorageBucket?.('book-photos', state.currentUser.id, sItem.file, sItem.label);
-      const fallbackUrl = analyzedMap[sItem.label]?.dataUrl || (await fileToDataUrl(sItem.file));
-      const metrics = analyzedMap[sItem.label] || {};
-      if (storageUrl || fallbackUrl) {
-        uploadedImages.push({
-          image_url: storageUrl || fallbackUrl,
-          image_type: sItem.label,
-          phash: metrics.phash || null,
-          sha256_hash: metrics.sha256 || null,
-          blur_score: metrics.blur_score ?? null,
-          brightness_score: metrics.brightness_score ?? null,
-          quality_status: metrics.quality_status || 'passed',
-          quality_warnings: metrics.warnings || [],
-          is_live_camera: Boolean(sItem.is_live_camera)
-        });
-      }
+  for (const sItem of slotItems) {
+    const storageUrl = await window.SecondShelfVerification?.uploadToStorageBucket?.('book-photos', state.currentUser.id, sItem.file, sItem.label);
+    const fallbackUrl = analyzedMap[sItem.label]?.dataUrl || (await fileToDataUrl(sItem.file));
+    const metrics = analyzedMap[sItem.label] || {};
+    if (storageUrl || fallbackUrl) {
+      uploadedImages.push({
+        image_url: storageUrl || fallbackUrl,
+        image_type: sItem.label,
+        phash: metrics.phash || null,
+        sha256_hash: metrics.sha256 || null,
+        blur_score: metrics.blur_score ?? null,
+        brightness_score: metrics.brightness_score ?? null,
+        quality_status: metrics.quality_status || 'passed',
+        quality_warnings: metrics.warnings || [],
+        is_live_camera: Boolean(sItem.is_live_camera)
+      });
     }
-  } else {
-    const photoFrontInput = form.querySelector('[name="book_photo_front"]');
-    const photoBackInput = form.querySelector('[name="book_photo_back"]');
-    const photoInsideInput = form.querySelector('[name="book_photo_inside"]');
-    const frontDataUrl = photoFrontInput?.files?.[0] ? await fileToDataUrl(photoFrontInput.files[0]) : null;
-    const backDataUrl = photoBackInput?.files?.[0] ? await fileToDataUrl(photoBackInput.files[0]) : null;
-    const insideDataUrl = photoInsideInput?.files?.[0] ? await fileToDataUrl(photoInsideInput.files[0]) : null;
-    if (frontDataUrl) uploadedImages.push({ image_url: frontDataUrl, image_type: 'front_cover' });
-    if (backDataUrl) uploadedImages.push({ image_url: backDataUrl, image_type: 'back_cover' });
-    if (insideDataUrl) uploadedImages.push({ image_url: insideDataUrl, image_type: 'inside_page' });
   }
 
   const idv = verReport?.identity_verification || {};
   const condAi = verReport?.condition_assessment || {};
   const dupInfo = verReport?.duplicate_detection || {};
+  const aiAssessedOk = aiInsp.assessment_status === 'assessed';
+  const aiToBaseCond = {
+    Excellent: 'Like New',
+    'Very Good': 'Like New',
+    Good: 'Good',
+    Fair: 'Used',
+    Poor: 'Old or Damaged',
+    'Very Poor': 'Old or Damaged'
+  };
+  const dbCompatCond = (aiAssessedOk && aiToBaseCond[aiInsp.condition_category]) || conditions[0] || 'Good';
+  const effectivePayoutPct = aiAssessedOk && aiInsp.payout_percentage != null
+    ? Number(aiInsp.payout_percentage)
+    : Number(state.valuationRules[dbCompatCond] || 20.0);
+  const effectiveEstPayout = aiAssessedOk && aiInsp.pricing?.estimated_seller_amount != null
+    ? Number(aiInsp.pricing.estimated_seller_amount)
+    : grandEstimatedPayout;
+  const aiReviewStatus = aiInsp.review_status || (aiAssessedOk ? 'assessed' : 'pending');
+
   const valInfo = verReport?.valuation || window.SecondShelfVerification?.buildExplainableValuation?.(
-    prices[0] || 500, conditions[0] || 'Good', condAi.predicted_grade, editions[0] || '', titles[0], copiesList[0] || 1
+    prices[0] || 500, dbCompatCond, condAi.predicted_grade, editions[0] || '', titles[0], copiesList[0] || 1
   );
 
   const normalizedVerificationStatus =
@@ -5094,12 +5109,12 @@ async function handleBookSubmit(event) {
     subject: subjects[0] || null,
     class_degree: classDegrees[0] || null,
     category: categories[0] || 'Engineering textbooks',
-    book_condition: conditions[0] || 'Good',
+    book_condition: dbCompatCond,
     original_price: prices[0] || 500,
-    expected_selling_price: sellingPrices[0] || valInfo?.suggested_resale_amount || Math.round(grandEstimatedPayout),
+    expected_selling_price: sellingPrices[0] || effectiveEstPayout || Math.round(grandEstimatedPayout),
     copies: copiesList[0] || 1,
-    max_valuation_pct: state.valuationRules[conditions[0]] || 20.0,
-    total_estimated_payout: grandEstimatedPayout,
+    max_valuation_pct: effectivePayoutPct,
+    total_estimated_payout: effectiveEstPayout,
     handover_method: handover,
     pickup_address: pickupAddress,
     contact_phone: sellerPhone,
@@ -5107,10 +5122,17 @@ async function handleBookSubmit(event) {
     verification_status: normalizedVerificationStatus,
     ai_condition_grade: condAi.predicted_grade || null,
     ai_condition_label: condAi.predicted_label || null,
-    ai_condition_confidence: condAi.confidence || null,
-    ai_detected_issues: condAi.detected_issues || [],
+    ai_condition_confidence: aiInsp.confidence_score ?? condAi.confidence ?? null,
+    ai_condition_score: aiInsp.condition_score ?? null,
+    ai_condition_category: aiInsp.condition_category || null,
+    ai_payout_percentage: aiAssessedOk ? effectivePayoutPct : null,
+    ai_estimated_amount: aiAssessedOk ? effectiveEstPayout : null,
+    ai_confidence_score: aiInsp.confidence_score ?? null,
+    ai_review_status: aiReviewStatus,
+    ai_model_version: aiInsp.ai_model_version || null,
+    ai_detected_issues: (aiInsp.detected_defects || []).map(d => `${d.label} (${d.severity})`).length ? (aiInsp.detected_defects || []).map(d => `${d.label} (${d.severity})`) : (condAi.detected_issues || []),
     estimated_price_min: valInfo?.estimated_range_min || null,
-    estimated_price_max: valInfo?.estimated_range_max || null,
+    estimated_price_max: valInfo?.estimated_range_max || effectiveEstPayout || null,
     valuation_explanation: valInfo || null,
     created_at: new Date().toISOString(),
     book_images: uploadedImages,
@@ -5128,10 +5150,10 @@ async function handleBookSubmit(event) {
         publisher_edition: editions[0] || null,
         class_semester: classDegrees[0] || null,
         original_price: prices[0] || 500,
-        book_condition: conditions[0] || 'Good',
+        book_condition: dbCompatCond,
         copies: copiesList[0] || 1,
-        max_valuation_pct: state.valuationRules[conditions[0]] || 20.0,
-        total_estimated_payout: grandEstimatedPayout,
+        max_valuation_pct: effectivePayoutPct,
+        total_estimated_payout: effectiveEstPayout,
         handover_method: handover,
         pickup_address: pickupAddress,
         contact_phone: sellerPhone,
@@ -5143,15 +5165,22 @@ async function handleBookSubmit(event) {
         category: categories[0] || 'Engineering textbooks',
         subject: subjects[0] || null,
         class_degree: classDegrees[0] || null,
-        expected_selling_price: sellingPrices[0] || valInfo?.suggested_resale_amount || Math.round(grandEstimatedPayout),
+        expected_selling_price: sellingPrices[0] || effectiveEstPayout || Math.round(grandEstimatedPayout),
         content_hash: contentHash || null,
         verification_status: normalizedVerificationStatus,
         ai_condition_grade: condAi.predicted_grade || null,
         ai_condition_label: condAi.predicted_label || null,
-        ai_condition_confidence: condAi.confidence || null,
-        ai_detected_issues: condAi.detected_issues || [],
+        ai_condition_confidence: aiInsp.confidence_score ?? condAi.confidence ?? null,
+        ai_condition_score: aiInsp.condition_score ?? null,
+        ai_condition_category: aiInsp.condition_category || null,
+        ai_payout_percentage: aiAssessedOk ? effectivePayoutPct : null,
+        ai_estimated_amount: aiAssessedOk ? effectiveEstPayout : null,
+        ai_confidence_score: aiInsp.confidence_score ?? null,
+        ai_review_status: aiReviewStatus,
+        ai_model_version: aiInsp.ai_model_version || null,
+        ai_detected_issues: bookData.ai_detected_issues,
         estimated_price_min: valInfo?.estimated_range_min || null,
-        estimated_price_max: valInfo?.estimated_range_max || null,
+        estimated_price_max: valInfo?.estimated_range_max || effectiveEstPayout || null,
         valuation_explanation: valInfo || null
       };
 
@@ -5189,10 +5218,11 @@ async function handleBookSubmit(event) {
         }
       }
 
-      // Persist book_verifications ledger (if Migration 02 is applied)
+      // Persist structured AI Inspection Report in book_verifications
       if (verReport) {
-        await supabase.from('book_verifications').upsert({
+        const verPayload = {
           request_id: newReq.id,
+          user_id: state.currentUser.id,
           submitted_isbn: isbns[0] || null,
           extracted_isbn: idv.ocr_extracted_isbn?.isbn13 || idv.ocr_extracted_isbn?.cleaned || null,
           isbn_10: idv.isbn?.isbn10 || null,
@@ -5211,9 +5241,24 @@ async function handleBookSubmit(event) {
           missing_fields: idv.missing_fields || [],
           verification_status: idv.verification_status || 'needs_manual_review',
           ai_condition_prediction: condAi.predicted_grade || null,
-          ai_confidence: condAi.confidence || 0,
-          ai_visual_issues: condAi.detected_issues || []
-        }, { onConflict: 'request_id' }).then(() => {}, () => {});
+          ai_confidence: aiInsp.confidence_score ?? condAi.confidence ?? 0,
+          ai_visual_issues: bookData.ai_detected_issues,
+          ai_model_name: aiInsp.ai_model_name || 'SecondShelf-BookConditionCNN-v2 + OpenCV-DefectRegionCV',
+          ai_model_version: aiInsp.ai_model_version || '2.0.0',
+          image_references: uploadedImages.map(u => ({ type: u.image_type, url: u.image_url, is_live_camera: u.is_live_camera })),
+          condition_score: aiInsp.condition_score ?? null,
+          condition_category: aiInsp.condition_category || null,
+          detected_defects: aiInsp.detected_defects || [],
+          fraud_signals: aiInsp.fraud_screening?.signals || [],
+          missing_pages_report: aiInsp.missing_pages_report || {},
+          limitations: aiInsp.limitations || [],
+          reference_book_value: prices[0] || null,
+          payout_percentage: aiAssessedOk ? effectivePayoutPct : null,
+          estimated_seller_amount: aiAssessedOk ? effectiveEstPayout : null,
+          review_status: aiReviewStatus,
+          inspected_at: new Date().toISOString()
+        };
+        await supabase.from('book_verifications').upsert(verPayload, { onConflict: 'request_id' }).then(() => {}, () => {});
 
         // Record non-blocking duplicate review alerts for Admin (allows multi-copy listings)
         if (dupInfo?.is_potential_duplicate && Array.isArray(dupInfo.matches) && dupInfo.matches.length > 0) {
@@ -5234,22 +5279,32 @@ async function handleBookSubmit(event) {
           await createPersistentNotification({
             userId: MASTER_ADMIN_ID,
             title: '⚠️ Potential Duplicate Listing Alert',
-            message: `Book #${reqNumber} ("${titles[0]}") flagged for review (${(topMatch.reasons || []).join(', ')}). Multi-copy allowed pending review.`,
+            message: `Book #${reqNumber} ("${titles[0]}") flagged for review (${(topMatch.reasons || []).join(', ')}).`,
             type: 'duplicate_alert',
             referenceId: newReq.id
           });
         }
       }
 
-      // Notify all eligible approved book stall owners
-      await dispatchBookUploadNotifications({
-        id: newReq.id,
-        title: titles[0] || 'Textbook',
-        subject: authors[0] || 'Used Book',
-        condition: conditions[0] || 'Good',
-        price: grandEstimatedPayout,
-        location: pickupAddress || 'Local Campus'
-      });
+      if (aiReviewStatus === 'AI Review Required') {
+        await createPersistentNotification({
+          userId: MASTER_ADMIN_ID,
+          title: '🚨 Book Held as AI Review Required',
+          message: `Book #${reqNumber} ("${titles[0]}") flagged by AI image screening (${(aiInsp.fraud_screening?.signals || []).map(s => s.code).join(', ')}). Held from stall bidding pending Admin review.`,
+          type: 'ai_review_required',
+          referenceId: newReq.id
+        });
+      } else {
+        // Notify all eligible approved book stall owners ONLY if listing isn't held by AI screening
+        await dispatchBookUploadNotifications({
+          id: newReq.id,
+          title: titles[0] || 'Textbook',
+          subject: authors[0] || 'Used Book',
+          condition: aiInsp.condition_category || dbCompatCond,
+          price: effectiveEstPayout,
+          location: pickupAddress || 'Local Campus'
+        });
+      }
 
     } catch (err) {
       console.error('Error submitting book to Supabase:', err);
@@ -5325,12 +5380,17 @@ async function handleRaddiSubmit(event) {
 
   const reqNumber = 'SCR-' + new Date().getFullYear() + '-' + Math.floor(1000 + Math.random() * 9000);
 
+  const scrapAi = window.SecondShelfVerification?.getLastScrapClassification?.() || null;
+
   const scrapData = {
     id: 'SCR-' + Date.now(),
     request_number: reqNumber,
     user_id: state.currentUser.id,
     paper_type: paperType,
     estimated_weight_kg: weight,
+    ai_material_category: scrapAi?.predicted_category || null,
+    ai_material_confidence: scrapAi?.confidence || null,
+    ai_material_override: scrapAi?.manual_override || null,
     seller_name: name,
     seller_phone: phone,
     pickup_address: address,
@@ -5347,7 +5407,7 @@ async function handleRaddiSubmit(event) {
 
   if (supabase) {
     try {
-      const { data: newScrap, error } = await supabase.from('scrap_requests').insert({
+      const baseScrap = {
         request_number: reqNumber,
         user_id: state.currentUser.id,
         paper_type: paperType,
@@ -5361,16 +5421,36 @@ async function handleRaddiSubmit(event) {
         preferred_slot: slot,
         notes: notes,
         status: 'Pending'
-      }).select().single();
+      };
+      const extScrap = {
+        ...baseScrap,
+        ai_material_category: scrapAi?.predicted_category || null,
+        ai_material_confidence: scrapAi?.confidence || null,
+        ai_material_override: scrapAi?.manual_override || null
+      };
+      let { data: newScrap, error } = await supabase.from('scrap_requests').insert(extScrap).select().single();
+      if (error && (String(error.message).includes('column') || error.code === 'PGRST204')) {
+        const retry = await supabase.from('scrap_requests').insert(baseScrap).select().single();
+        newScrap = retry.data;
+        error = retry.error;
+      }
 
       if (error) throw error;
       scrapData.id = newScrap.id;
 
       if (photoDataUrl) {
-        await supabase.from('scrap_images').insert({
+        const { error: sImgErr } = await supabase.from('scrap_images').insert({
           request_id: newScrap.id,
-          image_url: photoDataUrl
+          image_url: photoDataUrl,
+          ai_material_category: scrapAi?.predicted_category || null,
+          ai_material_confidence: scrapAi?.confidence || null
         });
+        if (sImgErr && (String(sImgErr.message).includes('column') || sImgErr.code === 'PGRST204')) {
+          await supabase.from('scrap_images').insert({
+            request_id: newScrap.id,
+            image_url: photoDataUrl
+          });
+        }
       }
 
       // Compute Smart Recycler Matching & persist top eligible recommendations
@@ -7569,7 +7649,8 @@ function renderSellerDashboard(container) {
                           <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200">${b.category || 'Engineering textbooks'}</span>
                         </div>
                         <h4 class="font-bold text-sm text-slate-900 mt-0.5">${b.title}</h4>
-                        <p class="text-xs text-slate-500">by ${b.author} • Condition: <strong>${b.book_condition || 'Good'}</strong>${b.ai_condition_grade ? ` • AI Grade: <span class="font-bold text-indigo-800">${b.ai_condition_grade} (${b.ai_condition_confidence || 0}%)</span>` : ''}${b.stall_final_condition ? ` • Stall Confirmed: <strong class="text-emerald-800">${b.stall_final_condition}</strong>` : ''}</p>
+                        <p class="text-xs text-slate-500">by ${b.author} • ${b.ai_condition_category ? `AI Condition: <strong class="text-indigo-800">${b.ai_condition_category} (${b.ai_condition_score ?? '-'} / 100 • ${b.ai_payout_percentage ?? b.max_valuation_pct}%)</strong> [${b.ai_confidence_score ?? b.ai_condition_confidence ?? 0}% conf]` : `Declared: <strong>${b.book_condition || 'Good'}</strong>`}${b.stall_final_condition ? ` • Stall Confirmed: <strong class="text-emerald-800">${b.stall_final_condition}</strong>` : ''}</p>
+                        ${b.ai_review_status === 'AI Review Required' || b.ai_review_status === 'appealed' ? `<span class="inline-block mt-1 px-2 py-0.5 rounded bg-rose-100 text-rose-900 border border-rose-300 text-[10px] font-bold">⚠️ Held for AI Admin Screening (${b.ai_review_status})</span>` : b.ai_review_status === 'new_photos_requested' ? `<span class="inline-block mt-1 px-2 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-bold">📸 Admin Requested Clearer Photos</span>` : ''}
                       </div>
                     </div>
                     <span class="text-xs font-semibold px-2.5 py-0.5 rounded-full self-start sm:self-auto ${getStatusBadgeClass(normStatus)}">${normStatus}</span>
@@ -7577,9 +7658,25 @@ function renderSellerDashboard(container) {
 
                   <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs bg-white p-2.5 rounded-lg border border-slate-100">
                     <div>
-                      Original Price: ₹${b.original_price} • Max Valuation Cap: <strong>₹${b.total_estimated_payout}</strong> • Handover: <em>${(b.handover_method || '').replace(/_/g, ' ')}</em>
+                      Ref Value: ₹${b.original_price} • AI Est. Payout: <strong>₹${b.ai_estimated_amount ?? b.total_estimated_payout}</strong> • Handover: <em>${(b.handover_method || '').replace(/_/g, ' ')}</em>
                     </div>
                     <div class="flex items-center gap-2 flex-wrap">
+                      <button onclick="window.SecondShelfVerification?.openAiInspectionDetailModal('${b.id}')" class="bg-slate-800 hover:bg-slate-900 text-white font-bold px-2.5 py-1 rounded text-xs">
+                        🤖 AI Inspection Report
+                      </button>
+                      ${b.status === 'Pending' && b.ai_review_status !== 'AI Review Required' && b.price_dispute_status !== 'accepted' ? `
+                        <button onclick="window.SecondShelfVerification?.acceptOrDisputeAiEstimate('${b.id}', 'accepted')" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-2.5 py-1 rounded text-xs">
+                          ✓ Accept Est.
+                        </button>
+                        <button onclick="window.SecondShelfVerification?.acceptOrDisputeAiEstimate('${b.id}', 'disputed')" class="bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 font-bold px-2.5 py-1 rounded text-xs">
+                          Dispute Est.
+                        </button>
+                      ` : ''}
+                      ${b.ai_review_status === 'AI Review Required' ? `
+                        <button onclick="window.SecondShelfVerification?.submitSellerAiFlagAppeal('${b.id}')" class="bg-rose-600 hover:bg-rose-700 text-white font-bold px-2.5 py-1 rounded text-xs">
+                          ⚖️ Appeal Flag
+                        </button>
+                      ` : ''}
                       ${String(b.status || '').toLowerCase() === 'completed' ? `
                         <button onclick="openStallReviewModal('${b.stall_id || (b.accepted_offer && b.accepted_offer.stall_id)}', '${b.id}')" class="bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold px-3 py-1 rounded text-xs border border-amber-300 flex items-center gap-1 shadow-sm">
                           <span>⭐</span> Rate Book Stall
@@ -7869,7 +7966,10 @@ function renderStallDashboard(container) {
   const perf = calculateStallPerformanceScore(stall);
   const myOffers = (state.bookOffers || []).filter(o => o.stall_id === stall.id);
   const completedOffers = myOffers.filter(o => o.status === 'Completed');
-  const availableBooks = (state.bookRequests || []).filter(b => b.status === 'Pending' || b.status === 'Offer Received');
+  const availableBooks = (state.bookRequests || []).filter(b =>
+    (b.status === 'Pending' || b.status === 'Offer Received')
+    && !['AI Review Required', 'admin_rejected', 'unable_to_assess'].includes(b.ai_review_status || '')
+  );
 
   let stallRevenue = 0;
   (state.transactions || []).forEach(t => {
@@ -7970,15 +8070,18 @@ function renderStallDashboard(container) {
                 </div>
                 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
                   <div>
-                    Declared Price: ₹${b.original_price} • Max Valuation Cap: <strong>₹${b.total_estimated_payout}</strong> • Handover: <em>${(b.handover_method || '').replace(/_/g, ' ')}</em>
-                    ${b.ai_condition_grade ? `<span class="ml-2 inline-block px-2 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200 font-bold">AI Grade ${b.ai_condition_grade} (${b.ai_condition_confidence || 0}%)</span>` : ''}
+                    Ref Price: ₹${b.original_price} • Est. Payout Cap: <strong>₹${b.ai_estimated_amount ?? b.total_estimated_payout}</strong> • Handover: <em>${(b.handover_method || '').replace(/_/g, ' ')}</em>
+                    ${b.ai_condition_category ? `<span class="ml-2 inline-block px-2 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200 font-bold">AI: ${b.ai_condition_category} (${b.ai_condition_score ?? '-'}/100 • ${b.ai_payout_percentage ?? b.max_valuation_pct}% • ${b.ai_confidence_score ?? b.ai_condition_confidence ?? 0}% conf)</span>` : b.ai_condition_grade ? `<span class="ml-2 inline-block px-2 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200 font-bold">AI Grade ${b.ai_condition_grade} (${b.ai_condition_confidence || 0}%)</span>` : ''}
                   </div>
                   <div class="flex items-center gap-2 flex-wrap">
-                    <button onclick="window.SecondShelfVerification?.openStallInspectionModal('${b.id}')" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-3 py-1.5 rounded-lg shadow text-xs transition">
-                      🔍 Inspect / Confirm Condition
+                    <button onclick="window.SecondShelfVerification?.openAiInspectionDetailModal('${b.id}')" class="bg-slate-800 hover:bg-slate-900 text-white font-bold px-3 py-1.5 rounded-lg shadow text-xs transition">
+                      🤖 AI Report &amp; Defects
                     </button>
-                    <button onclick="openSendOfferModal('book', '${b.id}', ${b.total_estimated_payout})" class="bg-shelf-gold hover:bg-shelf-goldhover text-slate-950 font-bold px-3 py-1.5 rounded-lg shadow text-xs transition">
-                      Make Offer (Max ₹${b.total_estimated_payout}) →
+                    <button onclick="window.SecondShelfVerification?.openStallInspectionModal('${b.id}')" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-3 py-1.5 rounded-lg shadow text-xs transition">
+                      🔍 Inspect / Override
+                    </button>
+                    <button onclick="openSendOfferModal('book', '${b.id}', ${b.ai_estimated_amount ?? b.total_estimated_payout})" class="bg-shelf-gold hover:bg-shelf-goldhover text-slate-950 font-bold px-3 py-1.5 rounded-lg shadow text-xs transition">
+                      Make Offer (Max ₹${b.ai_estimated_amount ?? b.total_estimated_payout}) →
                     </button>
                   </div>
                 </div>
@@ -8271,6 +8374,7 @@ function renderRaddiOwnerDashboard(container) {
                     <span class="font-bold text-sm text-slate-900">${r.request_number}</span>
                     <span class="bg-amber-100 text-amber-900 text-[10px] font-bold px-2 py-0.5 rounded ml-2">≥ 10 kg</span>
                     <span class="text-xs text-slate-600 font-medium ml-1">${r.paper_type} (${r.estimated_weight_kg} kg)</span>
+                    ${r.ai_material_category ? `<span class="bg-emerald-100 text-emerald-900 text-[10px] font-bold px-2 py-0.5 rounded ml-1">🤖 AI Material: ${r.ai_material_override || r.ai_material_category}${r.ai_material_confidence ? ` (${r.ai_material_confidence}%)` : ''}</span>` : ''}
                   </div>
                   <span class="text-xs font-semibold px-2 py-0.5 rounded-full ${getStatusBadgeClass(r.status)}">${r.status}</span>
                 </div>

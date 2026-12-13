@@ -1187,12 +1187,12 @@
                   <input type="number" min="1" step="1" name="item_selling_price" placeholder="e.g. 200" class="w-full text-xs p-2 rounded border border-slate-300 amazon-focus" />
                 </div>
                 <div>
-                  <label class="block text-xs font-semibold text-slate-700 mb-1">Condition *</label>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Seller Condition Note <span class="text-[10px] font-normal text-slate-500">(AI assesses actual condition from photos)</span></label>
                   <select name="item_condition" onchange="calculateModalBookTotal()" class="w-full text-xs p-2 rounded border border-slate-300 amazon-focus font-medium">
-                    <option value="Like New">Like New (Max 30%)</option>
-                    <option value="Good" selected>Good (Max 30%)</option>
-                    <option value="Used">Used (Max 20%)</option>
-                    <option value="Old or Damaged">Old or Damaged (Max 15%)</option>
+                    <option value="Like New">Seller Note: Like New</option>
+                    <option value="Good" selected>Seller Note: Good</option>
+                    <option value="Used">Seller Note: Used / Fair</option>
+                    <option value="Old or Damaged">Seller Note: Old or Damaged</option>
                   </select>
                 </div>
                 <div>
@@ -1201,17 +1201,17 @@
                 </div>
               </div>
 
-              <!-- Photo Upload & Live Camera Verification Zones (Front, Back, Inside, ISBN/Barcode, Spine) -->
+              <!-- Photo Upload & Live Camera Verification Zones (Front, Back, Spine, Inside Pages, Damaged Area, ISBN) -->
               <div class="space-y-2">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <label class="block text-xs font-semibold text-slate-700">
-                    Book Photographs * (Front Cover, Back Cover, Inside Page, ISBN/Barcode &amp; Spine)
+                    Book Photographs * (Front, Back, Spine, Inside Pages &amp; Damaged Areas)
                   </label>
                   <button type="button" onclick="window.SecondShelfVerification?.runFullBookVerificationPreview()" class="bg-emerald-700 hover:bg-emerald-800 text-white font-bold px-3 py-1 rounded-lg text-[11px] shadow-sm transition">
-                    🔍 Scan &amp; Verify (OCR + ISBN + AI Condition)
+                    🤖 Run AI Condition &amp; Price Inspection
                   </button>
                 </div>
-                <div class="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2">
                   <div class="border-2 border-dashed border-slate-300 rounded-lg p-2 text-center bg-white hover:border-emerald-500 transition">
                     <div class="text-sm">📸</div>
                     <div class="text-[10px] font-bold text-slate-700">Front Cover *</div>
@@ -1227,11 +1227,25 @@
                     <div id="cam-badge-back_cover" class="hidden text-[9px] text-emerald-700 font-bold mt-0.5"></div>
                   </div>
                   <div class="border-2 border-dashed border-slate-300 rounded-lg p-2 text-center bg-white hover:border-emerald-500 transition">
+                    <div class="text-sm">📚</div>
+                    <div class="text-[10px] font-bold text-slate-700">Book Spine *</div>
+                    <input type="file" name="book_photo_spine" accept="image/*" onchange="window.SecondShelfVerification?.runFullBookVerificationPreview()" class="text-[9px] w-full mt-1 text-slate-500" />
+                    <button type="button" onclick="window.SecondShelfVerification?.openLiveCameraCapture('book_spine')" class="mt-1 w-full bg-slate-100 hover:bg-emerald-50 text-[9px] font-bold text-emerald-800 py-0.5 rounded border">📷 Live Cam</button>
+                    <div id="cam-badge-book_spine" class="hidden text-[9px] text-emerald-700 font-bold mt-0.5"></div>
+                  </div>
+                  <div class="border-2 border-dashed border-slate-300 rounded-lg p-2 text-center bg-white hover:border-emerald-500 transition">
                     <div class="text-sm">📄</div>
-                    <div class="text-[10px] font-bold text-slate-700">Inside Page *</div>
-                    <input type="file" name="book_photo_inside" accept="image/*" onchange="window.SecondShelfVerification?.runFullBookVerificationPreview()" class="text-[9px] w-full mt-1 text-slate-500" />
+                    <div class="text-[10px] font-bold text-slate-700">Inside Pages *</div>
+                    <input type="file" name="book_photo_inside" accept="image/*" multiple onchange="window.SecondShelfVerification?.runFullBookVerificationPreview()" class="text-[9px] w-full mt-1 text-slate-500" />
                     <button type="button" onclick="window.SecondShelfVerification?.openLiveCameraCapture('inside_page')" class="mt-1 w-full bg-slate-100 hover:bg-emerald-50 text-[9px] font-bold text-emerald-800 py-0.5 rounded border">📷 Live Cam</button>
                     <div id="cam-badge-inside_page" class="hidden text-[9px] text-emerald-700 font-bold mt-0.5"></div>
+                  </div>
+                  <div class="border-2 border-dashed border-slate-300 rounded-lg p-2 text-center bg-white hover:border-emerald-500 transition">
+                    <div class="text-sm">🩹</div>
+                    <div class="text-[10px] font-bold text-slate-700">Damaged Area</div>
+                    <input type="file" name="book_photo_damage" accept="image/*" onchange="window.SecondShelfVerification?.runFullBookVerificationPreview()" class="text-[9px] w-full mt-1 text-slate-500" />
+                    <button type="button" onclick="window.SecondShelfVerification?.openLiveCameraCapture('damage_area')" class="mt-1 w-full bg-slate-100 hover:bg-emerald-50 text-[9px] font-bold text-emerald-800 py-0.5 rounded border">📷 Live Cam</button>
+                    <div id="cam-badge-damage_area" class="hidden text-[9px] text-emerald-700 font-bold mt-0.5"></div>
                   </div>
                   <div class="border-2 border-dashed border-slate-300 rounded-lg p-2 text-center bg-white hover:border-emerald-500 transition">
                     <div class="text-sm">🔢</div>
@@ -1240,15 +1254,8 @@
                     <button type="button" onclick="window.SecondShelfVerification?.openLiveCameraCapture('isbn_barcode')" class="mt-1 w-full bg-slate-100 hover:bg-emerald-50 text-[9px] font-bold text-emerald-800 py-0.5 rounded border">📷 Live Cam</button>
                     <div id="cam-badge-isbn_barcode" class="hidden text-[9px] text-emerald-700 font-bold mt-0.5"></div>
                   </div>
-                  <div class="border-2 border-dashed border-slate-300 rounded-lg p-2 text-center bg-white hover:border-emerald-500 transition">
-                    <div class="text-sm">📚</div>
-                    <div class="text-[10px] font-bold text-slate-700">Book Spine</div>
-                    <input type="file" name="book_photo_spine" accept="image/*" onchange="window.SecondShelfVerification?.runFullBookVerificationPreview()" class="text-[9px] w-full mt-1 text-slate-500" />
-                    <button type="button" onclick="window.SecondShelfVerification?.openLiveCameraCapture('book_spine')" class="mt-1 w-full bg-slate-100 hover:bg-emerald-50 text-[9px] font-bold text-emerald-800 py-0.5 rounded border">📷 Live Cam</button>
-                    <div id="cam-badge-book_spine" class="hidden text-[9px] text-emerald-700 font-bold mt-0.5"></div>
-                  </div>
                 </div>
-                <p class="text-[10px] text-slate-500">Note: Live camera captures act as supporting evidence only (not legal ownership proof). AI cannot inspect hidden pages that are not photographed.</p>
+                <p class="text-[10px] text-slate-500">AI inspects uploaded images strictly (ignoring manual dropdown notes). Clear focus &amp; good lighting required. AI cannot check hidden pages that are not photographed.</p>
               </div>
 
               <!-- Live OCR / ISBN / AI Condition / Quality / Duplicate / Valuation Report Panel -->
@@ -1411,14 +1418,20 @@
         <div id="smart-recycler-match-preview"></div>
 
         <!-- Photographs -->
-        <div>
-          <label class="block text-xs font-semibold text-slate-700 mb-1">Photographs of Waste Paper</label>
+        <div class="space-y-2">
+          <div class="flex items-center justify-between">
+            <label class="block text-xs font-semibold text-slate-700">Photographs of Waste Paper</label>
+            <button type="button" onclick="window.SecondShelfVerification?.classifyUploadedScrapPhoto()" class="bg-slate-800 hover:bg-slate-900 text-white text-[11px] font-bold px-2.5 py-1 rounded-lg">
+              🤖 Classify Material (AI)
+            </button>
+          </div>
           <div class="border-2 border-dashed border-slate-300 rounded-lg p-3 text-center bg-slate-50 hover:bg-slate-100 cursor-pointer">
             <span class="text-xl">📷</span>
             <div class="text-xs font-bold text-slate-700">Upload Photos of Paper Bundles</div>
-            <div class="text-[10px] text-slate-500">Shows recyclers the storage condition and paper purity (JPG, PNG)</div>
-            <input type="file" id="raddi-photo-input" accept="image/*" class="text-xs mt-2 text-slate-600" />
+            <div class="text-[10px] text-slate-500">Separate paper material classification only (calibrated scale weighing ≥ 10 kg still applies)</div>
+            <input type="file" id="raddi-photo-input" accept="image/*" onchange="window.SecondShelfVerification?.classifyUploadedScrapPhoto()" class="text-xs mt-2 text-slate-600" />
           </div>
+          <div id="scrap-ai-classification-panel" class="hidden"></div>
         </div>
 
         <!-- Privacy Assurance Notice (Section 4 of Prompt) -->
@@ -4048,6 +4061,16 @@
         <button type="button" onclick="window.SecondShelfVerification?.stopLiveCamera()" class="px-3 py-1.5 border rounded-lg text-xs font-semibold">Cancel</button>
         <button type="button" onclick="window.SecondShelfVerification?.captureLiveCameraFrame()" class="bg-emerald-700 hover:bg-emerald-800 text-white font-bold px-4 py-1.5 rounded-lg text-xs">Capture Photo</button>
       </div>
+    </div>
+  </div>
+
+  <div id="modal-ai-inspection-detail" class="fixed inset-0 z-50 modal-backdrop hidden overflow-y-auto p-4 flex items-center justify-center">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-3xl w-full p-5 space-y-4 text-slate-900 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between border-b pb-2">
+        <h3 class="font-extrabold text-sm">🤖 AI Image Condition Inspection Report &amp; Visual Defect Regions</h3>
+        <button type="button" onclick="closeModal('modal-ai-inspection-detail')" class="text-slate-400 hover:text-slate-800 text-xl font-bold">&times;</button>
+      </div>
+      <div id="modal-ai-inspection-detail-body" class="space-y-4 text-xs"></div>
     </div>
   </div>
 

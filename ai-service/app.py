@@ -13,6 +13,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from condition_cnn import ConditionPredictor
+from book_inspector import run_full_condition_assessment
+from scrap_classifier import ScrapMaterialPredictor
 from dijkstra_routing import (
     ROAD_GRAPH_NODES,
     dijkstra_shortest_path,
@@ -34,6 +36,9 @@ PREDICTOR = ConditionPredictor(
     weights_path=MODELS_DIR / "book_condition_cnn.pt",
     metrics_path=MODELS_DIR / "evaluation_metrics.json",
 )
+SCRAP_PREDICTOR = ScrapMaterialPredictor(
+    weights_path=MODELS_DIR / "scrap_material_cnn.pt",
+)
 
 app = FastAPI(title="SECOND SHELF AI & Verification Service", version="1.0.0")
 app.add_middleware(
@@ -53,6 +58,7 @@ class ImageInput(BaseModel):
     label: str = "front_cover"
     base64_image: str
     is_live_camera: bool = False
+    ocr_text: Optional[str] = None
 
 
 class VerifyBookRequest(BaseModel):
@@ -67,6 +73,11 @@ class VerifyBookRequest(BaseModel):
     images: List[ImageInput] = []
     existing_listings: List[Dict[str, Any]] = []
     known_metadata: Optional[Dict[str, str]] = None
+    inside_ocr_texts: List[str] = []
+
+
+class ScrapClassifyRequest(BaseModel):
+    base64_image: str
 
 
 class RouteOptimizeRequest(BaseModel):
@@ -89,6 +100,7 @@ def health() -> Dict[str, Any]:
     return {
         "status": "ok",
         "cnn_loaded": PREDICTOR.model_loaded,
+        "scrap_cnn_loaded": SCRAP_PREDICTOR.model_loaded,
         "model_test_accuracy": metrics.get("test_accuracy"),
         "dataset_type": metrics.get("dataset_type"),
     }
@@ -196,9 +208,40 @@ def verify_book_pipeline(req: VerifyBookRequest) -> Dict[str, Any]:
                 "recommended_action": "allow_with_admin_notice" if likely_multi_copy else "admin_duplicate_review",
             })
 
+    # 4. Real Image-Based Condition Scoring (0-100), Region Defects, 6-Tier Dynamic Pricing & Fraud Screening
+    collected_inside_ocrs = list(req.inside_ocr_texts or [])
+    for im in req.images:
+        if "inside" in (im.label or "") and im.ocr_text:
+            collected_inside_ocrs.append(im.ocr_text)
+
+    ai_inspection = run_full_condition_assessment(
+        predictor=PREDICTOR,
+        decoded_images=decoded_images,
+        qualities=qualities,
+        within_dup_warnings=within_warnings,
+        duplicate_matches=duplicate_matches,
+        identity_verification=identity,
+        reference_book_value=req.original_price,
+        copies=req.copies,
+        inside_ocr_texts=collected_inside_ocrs,
+    )
+
+    if ai_inspection.get("assessment_status") == "unable_to_assess":
+        condition_res = {
+            "model_available": PREDICTOR.model_loaded,
+            "assessment_status": "unable_to_assess",
+            "predicted_grade": None,
+            "predicted_label": "Unable to assess – upload clearer images.",
+            "confidence": 0.0,
+            "detected_issues": ["Uploaded photographs did not meet blur, brightness, resolution, or book visibility thresholds."],
+            "limitations": ai_inspection.get("limitations", []),
+            "human_override_allowed": True,
+        }
+
     return {
         "identity_verification": identity,
         "condition_assessment": condition_res,
+        "ai_inspection": ai_inspection,
         "image_quality": {
             "per_image": qualities,
             "within_submission_warnings": within_warnings,
@@ -211,6 +254,17 @@ def verify_book_pipeline(req: VerifyBookRequest) -> Dict[str, Any]:
             "matches": duplicate_matches,
         },
     }
+
+
+@app.post("/assess-book-condition")
+def assess_book_condition_endpoint(req: VerifyBookRequest) -> Dict[str, Any]:
+    return verify_book_pipeline(req)
+
+
+@app.post("/classify-scrap")
+def classify_scrap_endpoint(req: ScrapClassifyRequest) -> Dict[str, Any]:
+    raw = decode_b64_image(req.base64_image)
+    return SCRAP_PREDICTOR.classify(raw)
 
 
 @app.post("/optimize-route")

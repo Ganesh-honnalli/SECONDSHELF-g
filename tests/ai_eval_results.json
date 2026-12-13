@@ -2,7 +2,7 @@
   "passed": [
     {
       "test": "AI Service /health & CNN Loaded",
-      "detail": "{'status': 'ok', 'cnn_loaded': True, 'model_test_accuracy': 0.75, 'dataset_type': 'synthetic_controlled_benchmark'}"
+      "detail": "{'status': 'ok', 'cnn_loaded': True, 'scrap_cnn_loaded': True, 'model_test_accuracy': 0.75, 'dataset_type': 'synthetic_controlled_benchmark'}"
     },
     {
       "test": "TC01 Valid ISBN-13 & ISBN-10->13 Checksum",
@@ -30,7 +30,7 @@
     },
     {
       "test": "TC05 Clear/Damaged CNN Inference + Blurry/Dark Quality Warnings + AI Limitations",
-      "detail": "clear->A, damaged->D, blur=1.46 (rejected), dark=15.0 (rejected)"
+      "detail": "clear->C, damaged->D, blur=1.45 (rejected), dark=15.0 (rejected)"
     },
     {
       "test": "TC06 Duplicate Image SHA-256 + pHash Flagged",
@@ -42,7 +42,7 @@
     },
     {
       "test": "TC18 Dijkstra Shortest Path & Node-vs-VRP Disclaimer",
-      "detail": "Hubli->Dharwad=21.2km, Hubli->Bengaluru=411.0km, exec=0.259ms"
+      "detail": "Hubli->Dharwad=21.2km, Hubli->Bengaluru=411.0km, exec=0.215ms"
     },
     {
       "test": "ML Benchmark Live Evaluation on Disjoint Test Split",
@@ -53,10 +53,10 @@
   "metrics": {
     "ocr_isbn_hit_rate": "3/3",
     "ocr_mean_title_similarity_pct": 100.0,
-    "ocr_3_book_total_ms": 3007.9,
+    "ocr_3_book_total_ms": 2887.7,
     "dijkstra_hubli_dharwad_km": 21.2,
     "dijkstra_hubli_bengaluru_km": 411.0,
-    "dijkstra_multi_leg_exec_ms": 0.259,
+    "dijkstra_multi_leg_exec_ms": 0.215,
     "cnn_test_samples": 60,
     "cnn_test_accuracy": 0.75,
     "cnn_confusion_matrix": [

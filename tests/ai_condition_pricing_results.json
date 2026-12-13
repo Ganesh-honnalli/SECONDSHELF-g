@@ -1,0 +1,111 @@
+{
+  "passed": [
+    {
+      "test": "6-Tier Score Mapping (95)",
+      "detail": "score=95 -> Excellent (30.0%)"
+    },
+    {
+      "test": "6-Tier Score Mapping (84)",
+      "detail": "score=84 -> Very Good (28.0%)"
+    },
+    {
+      "test": "6-Tier Score Mapping (72)",
+      "detail": "score=72 -> Good (25.0%)"
+    },
+    {
+      "test": "6-Tier Score Mapping (56)",
+      "detail": "score=56 -> Fair (20.0%)"
+    },
+    {
+      "test": "6-Tier Score Mapping (40)",
+      "detail": "score=40 -> Poor (15.0%)"
+    },
+    {
+      "test": "6-Tier Score Mapping (18)",
+      "detail": "score=18 -> Very Poor (10.0%)"
+    },
+    {
+      "test": "Good/Clean Book Scores Higher & Earns Higher Payout Than Damaged Book",
+      "detail": "clean=86.1 (Very Good, Rs 280.0) vs damaged=28.0 (Very Poor, Rs 100.0)"
+    },
+    {
+      "test": "Blurry Photo Never Invents Score & Requests Clearer Images",
+      "detail": "Unable to assess \u2013 upload clearer images."
+    },
+    {
+      "test": "Different Photos of Same Book Remain Consistent (<= 15 pts delta)",
+      "detail": "original=86.1 vs cropped_lit=78.5 (delta=7.60)"
+    },
+    {
+      "test": "Missing Reference Value Requests Verification Without Inventing Payout",
+      "detail": "needs_price_verif=True, ocr_hint=850.0"
+    },
+    {
+      "test": "Missing Page Sequence Gap Flagged (Pages 15, 16)",
+      "detail": "Possible gap detected between visible pages 14..17 (missing sequence: [15, 16]). Confirm physically."
+    },
+    {
+      "test": "Fungus-Like Spots Trigger AI Review Required With Non-Medical Disclaimer",
+      "detail": "review_status=AI Review Required, signals=['fungus_like_marks_review']"
+    },
+    {
+      "test": "Separate Raddi Material CNN Classifies Newspaper/Books/Cardboard/Waste/Mixed",
+      "detail": "hits=5/5 | preds=[('Newspaper', 'Newspaper', 98.89), ('Books and Notebooks', 'Books and Notebooks', 96.56), ('Cardboard', 'Cardboard', 96.44), ('Waste Paper', 'Waste Paper', 94.75), ('Mixed Paper', 'Mixed Paper', 94.93)]"
+    }
+  ],
+  "failed": [],
+  "observed": {
+    "clean_book": {
+      "score": 86.1,
+      "category": "Very Good",
+      "payout_pct": 28.0,
+      "est_amount": 280.0,
+      "defects_count": 1
+    },
+    "damaged_book": {
+      "score": 28.0,
+      "category": "Very Poor",
+      "payout_pct": 10.0,
+      "est_amount": 100.0,
+      "defects": [
+        "water_stains_and_discoloration",
+        "fungus_like_marks",
+        "handwriting_and_highlighting",
+        "folded_or_damaged_corners",
+        "cover_damage_and_scratches",
+        "water_stains_and_discoloration",
+        "fungus_like_marks",
+        "handwriting_and_highlighting",
+        "torn_or_damaged_pages"
+      ]
+    },
+    "consistency_score_delta": 7.6,
+    "scrap_5class_samples": [
+      [
+        "Newspaper",
+        "Newspaper",
+        98.89
+      ],
+      [
+        "Books and Notebooks",
+        "Books and Notebooks",
+        96.56
+      ],
+      [
+        "Cardboard",
+        "Cardboard",
+        96.44
+      ],
+      [
+        "Waste Paper",
+        "Waste Paper",
+        94.75
+      ],
+      [
+        "Mixed Paper",
+        "Mixed Paper",
+        94.93
+      ]
+    ]
+  }
+}
