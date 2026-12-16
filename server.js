@@ -917,14 +917,19 @@ const server = http.createServer((req, res) => {
           }
 
           if (targetUserId) {
-            await supabaseAdmin.from('notifications').insert([{
-              user_id: targetUserId,
-              title: 'Counteroffer Received 🤝',
-              message: `A counteroffer of ₹${amt.toFixed(2)} was proposed for Request #${(requestId || '').slice(0, 8)}. Click to review.`,
-              notification_type: 'counter_offer',
-              reference_id: requestId,
-              is_read: false
-            }]);
+            try {
+              await supabaseAdmin.from('notifications').insert([{
+                user_id: targetUserId,
+                title: 'Counteroffer Received 🤝',
+                message: `A counteroffer of ₹${amt.toFixed(2)} was proposed for Request #${(requestId || '').slice(0, 8)}. Click to review.`,
+                notification_type: 'counter_offer',
+                reference_id: requestId || null,
+                dedupe_key: offerId ? `${type === 'book' ? 'book' : 'scrap'}_counter_${offerId}` : null,
+                is_read: false
+              }]);
+            } catch (nErr) {
+              console.warn('Non-fatal counteroffer notification error:', nErr.message);
+            }
           }
         }
 
@@ -960,14 +965,19 @@ const server = http.createServer((req, res) => {
           }).eq('id', requestId);
 
           if (sellerUserId) {
-            await supabaseAdmin.from('notifications').insert([{
-              user_id: sellerUserId,
-              title: 'Scrap Pickup Scheduled 📅',
-              message: `Recycling dealer scheduled collection for ${scheduledDate} (${timeSlot}). Digital scale weighing will take place at your doorstep.`,
-              notification_type: 'collection_scheduled',
-              reference_id: requestId,
-              is_read: false
-            }]);
+            try {
+              await supabaseAdmin.from('notifications').insert([{
+                user_id: sellerUserId,
+                title: 'Scrap Pickup Scheduled 📅',
+                message: `Recycling dealer scheduled collection for ${scheduledDate} (${timeSlot}). Digital scale weighing will take place at your doorstep.`,
+                notification_type: 'collection_scheduled',
+                reference_id: requestId || null,
+                dedupe_key: requestId ? `scrap_sched_${requestId}_${scheduledDate}` : null,
+                is_read: false
+              }]);
+            } catch (nErr) {
+              console.warn('Non-fatal scrap schedule notification error:', nErr.message);
+            }
           }
         }
 
@@ -1009,14 +1019,19 @@ const server = http.createServer((req, res) => {
           }).eq('id', requestId);
 
           if (sellerUserId) {
-            await supabaseAdmin.from('notifications').insert([{
-              user_id: sellerUserId,
-              title: 'Scrap Weighed on Digital Scale ⚖️',
-              message: `Actual weight recorded: ${actualKg} kg at ₹${rate}/kg. Final payout: ₹${finalAmount.toFixed(2)}. Please confirm receipt once paid.`,
-              notification_type: 'weight_recorded',
-              reference_id: requestId,
-              is_read: false
-            }]);
+            try {
+              await supabaseAdmin.from('notifications').insert([{
+                user_id: sellerUserId,
+                title: 'Scrap Weighed on Digital Scale ⚖️',
+                message: `Actual weight recorded: ${actualKg} kg at ₹${rate}/kg. Final payout: ₹${finalAmount.toFixed(2)}. Please confirm receipt once paid.`,
+                notification_type: 'weight_recorded',
+                reference_id: requestId || null,
+                dedupe_key: requestId ? `scrap_weigh_${requestId}_${actualKg}` : null,
+                is_read: false
+              }]);
+            } catch (nErr) {
+              console.warn('Non-fatal weight notification error:', nErr.message);
+            }
           }
         }
 
@@ -1064,14 +1079,19 @@ const server = http.createServer((req, res) => {
           }
 
           if (partnerUserId) {
-            await supabaseAdmin.from('notifications').insert([{
-              user_id: partnerUserId,
-              title: 'Order Completed & Confirmed ✅',
-              message: 'Both parties confirmed delivery and payment receipt. Order has been marked COMPLETED.',
-              notification_type: 'order_completed',
-              reference_id: requestId,
-              is_read: false
-            }]);
+            try {
+              await supabaseAdmin.from('notifications').insert([{
+                user_id: partnerUserId,
+                title: 'Order Completed & Confirmed ✅',
+                message: 'Both parties confirmed delivery and payment receipt. Order has been marked COMPLETED.',
+                notification_type: 'order_completed',
+                reference_id: requestId || null,
+                dedupe_key: transactionId ? `trx_done_partner_${transactionId}` : null,
+                is_read: false
+              }]);
+            } catch (nErr) {
+              console.warn('Non-fatal completion notification error:', nErr.message);
+            }
           }
         }
 
@@ -1086,13 +1106,13 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // API endpoint: Multi-Role Notification Dispatcher (Bypasses Client RLS)
+  // API endpoint: Authenticated Multi-Role Notification Dispatcher with Deduplication
   if (reqPath === '/api/notify-owners' && req.method === 'POST') {
     let body = '';
     req.on('data', chunk => { body += chunk; });
     req.on('end', async () => {
       try {
-        const { type, requestId, title, message, bookTitle, author, condition, price, pickupLocation, weightKg, paperType, pinCode, address, targetUserId } = JSON.parse(body || '{}');
+        const { type, requestId, title, message, bookTitle, author, condition, price, pickupLocation, weightKg, paperType, pinCode, address, targetUserId, dedupeKey, actionTarget } = JSON.parse(body || '{}');
         const supabaseAdmin = getAdminClient();
         if (!supabaseAdmin) {
           res.writeHead(500, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
@@ -1100,77 +1120,88 @@ const server = http.createServer((req, res) => {
           return;
         }
 
+        // Strict weight validation runs even before DB writes
+        if (type === 'scrap_request' && parseFloat(weightKg || 0) < 10.0) {
+          res.writeHead(400, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+          res.end(JSON.stringify({ success: false, error: 'Minimum scrap weight is strictly 10.0 kg.' }));
+          return;
+        }
+
+        const caller = await authenticateBearerUser(req, supabaseAdmin);
+        if (!caller) {
+          res.writeHead(401, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+          res.end(JSON.stringify({ success: false, error: 'Unauthorized: Valid Bearer session JWT required to dispatch notifications.' }));
+          return;
+        }
+
         const isUuid = str => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(str || '');
         const refUuid = isUuid(requestId) ? requestId : null;
+        const safeInsertNotifs = async (rows) => {
+          if (!rows || rows.length === 0) return 0;
+          const { data, error } = await supabaseAdmin.from('notifications').insert(rows).select();
+          if (!error) return data?.length || rows.length;
+          if (error.code === '23505') return 0; // Deduplicated cleanly
+          if (String(error.message || '').includes('column')) {
+            const stripped = rows.map(({ dedupe_key, action_target, actor_user_id, ...rest }) => rest);
+            const retry = await supabaseAdmin.from('notifications').insert(stripped).select();
+            if (!retry.error) return retry.data?.length || stripped.length;
+          }
+          throw error;
+        };
 
         let insertedCount = 0;
 
         if (type === 'book_upload') {
-          // Fetch all approved book stall owners
           const { data: stalls, error: stallErr } = await supabaseAdmin
             .from('book_stalls')
             .select('user_id, stall_name, pincode, address')
             .eq('approval_status', 'approved');
-
           if (stallErr) throw stallErr;
 
-          if (stalls && stalls.length > 0) {
-            const notifs = stalls.map(s => ({
-              user_id: s.user_id,
-              title: title || 'New Used Textbook Available 📚',
-              message: message || `${bookTitle || 'Textbook'} by ${author || 'Unknown'} (${condition || 'Good'}). Expected: ₹${price || '0'} | Location: ${pickupLocation || 'Local Campus'}`,
-              notification_type: 'new_book_request',
-              reference_id: refUuid,
-              is_read: false
-            }));
-
-            const { data: inserted, error: insErr } = await supabaseAdmin.from('notifications').insert(notifs).select();
-            if (insErr) throw insErr;
-            insertedCount = inserted?.length || notifs.length;
-          }
+          const notifs = (stalls || []).filter(s => s.user_id && s.user_id !== caller.id).map(s => ({
+            user_id: s.user_id,
+            title: title || 'New Used Textbook Available 📚',
+            message: message || `${bookTitle || 'Textbook'} by ${author || 'Unknown'} (${condition || 'Good'}). Expected: ₹${price || '0'} | Location: ${pickupLocation || 'Local Campus'}`,
+            notification_type: 'new_book_request',
+            reference_id: refUuid,
+            dedupe_key: refUuid ? `stall_book_${refUuid}_${s.user_id}` : (dedupeKey ? `${dedupeKey}_${s.user_id}` : null),
+            action_target: 'stall:book',
+            actor_user_id: caller.id,
+            is_read: false
+          }));
+          insertedCount = await safeInsertNotifs(notifs);
         } else if (type === 'scrap_request') {
-          // Scrap collection request: enforce minimum 10.0 kg
           const kg = parseFloat(weightKg || 0);
-          if (kg < 10.0) {
-            res.writeHead(400, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
-            res.end(JSON.stringify({ success: false, error: 'Minimum scrap weight is strictly 10.0 kg.' }));
-            return;
-          }
-
-          // Fetch all approved scrap recycling owners
           const { data: scrapOwners, error: scrapErr } = await supabaseAdmin
             .from('scrap_owners')
             .select('user_id, business_name, pincode, address, base_area')
             .eq('approval_status', 'approved');
-
           if (scrapErr) throw scrapErr;
 
-          if (scrapOwners && scrapOwners.length > 0) {
-            const notifs = scrapOwners.map(o => ({
-              user_id: o.user_id,
-              title: title || 'New Scrap Collection Request (≥ 10 kg) ♻️',
-              message: message || `${kg} kg of ${paperType || 'Paper Scrap'}. Pickup at PIN ${pinCode || ''}, ${address || 'Customer Location'}`,
-              notification_type: 'new_scrap_request',
-              reference_id: refUuid,
-              is_read: false
-            }));
-
-            const { data: inserted, error: insErr } = await supabaseAdmin.from('notifications').insert(notifs).select();
-            if (insErr) throw insErr;
-            insertedCount = inserted?.length || notifs.length;
-          }
+          const notifs = (scrapOwners || []).filter(o => o.user_id && o.user_id !== caller.id).map(o => ({
+            user_id: o.user_id,
+            title: title || 'New Scrap Collection Request (≥ 10 kg) ♻️',
+            message: message || `${kg} kg of ${paperType || 'Paper Scrap'}. Pickup at PIN ${pinCode || ''}, ${address || 'Customer Location'}`,
+            notification_type: 'new_scrap_request',
+            reference_id: refUuid,
+            dedupe_key: refUuid ? `scrap_own_${refUuid}_${o.user_id}` : (dedupeKey ? `${dedupeKey}_${o.user_id}` : null),
+            action_target: 'scrap:pickup',
+            actor_user_id: caller.id,
+            is_read: false
+          }));
+          insertedCount = await safeInsertNotifs(notifs);
         } else if (targetUserId) {
-          // Direct notification to specific user (e.g. counter-offer, approval, rejection)
-          const { error: insErr } = await supabaseAdmin.from('notifications').insert([{
+          insertedCount = await safeInsertNotifs([{
             user_id: targetUserId,
             title: title || 'Order Update',
             message: message || '',
             notification_type: type || 'system_notice',
             reference_id: refUuid,
+            dedupe_key: dedupeKey || null,
+            action_target: actionTarget || null,
+            actor_user_id: caller.id,
             is_read: false
           }]);
-          if (insErr) throw insErr;
-          insertedCount = 1;
         }
 
         res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });

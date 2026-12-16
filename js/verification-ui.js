@@ -662,14 +662,15 @@ window.SecondShelfVerification = (function () {
       price_dispute_status: action,
       price_dispute_reason: reason ? reason.trim() : null
     }).eq('id', reqId);
-    if (action === 'disputed') {
-      await window.supabase.from('notifications').insert([{
-        user_id: MASTER_ADMIN_ID,
+    if (action === 'disputed' && typeof window.createPersistentNotification === 'function') {
+      await window.createPersistentNotification({
+        userId: MASTER_ADMIN_ID,
         title: '⚖️ Seller Disputed AI Condition / Price Estimate',
         message: `Book ID ${reqId.slice(0, 8)} estimate disputed by seller: ${reason.trim()}`,
-        notification_type: 'ai_dispute',
-        reference_id: reqId
-      }]).then(() => {}, () => {});
+        type: 'ai_dispute',
+        referenceId: reqId,
+        dedupeKey: `ai_dispute_${reqId}`
+      });
     }
     if (typeof showToast === 'function') showToast(action === 'accepted' ? 'AI estimate confirmed! Approved book stalls can make offers.' : 'AI estimate dispute recorded for Stall & Admin review.', 'success');
     if (typeof refreshRequestsAndOffers === 'function') await refreshRequestsAndOffers();
@@ -685,13 +686,16 @@ window.SecondShelfVerification = (function () {
       user_appealed_at: new Date().toISOString()
     }).eq('request_id', reqId);
     await window.supabase.from('book_requests').update({ ai_review_status: 'appealed' }).eq('id', reqId);
-    await window.supabase.from('notifications').insert([{
-      user_id: MASTER_ADMIN_ID,
-      title: '⚖️ Seller Appealed AI Screening Flag',
-      message: `Listing ${reqId.slice(0, 8)} appeal submitted: ${reason.trim()}`,
-      notification_type: 'ai_appeal',
-      reference_id: reqId
-    }]).then(() => {}, () => {});
+    if (typeof window.createPersistentNotification === 'function') {
+      await window.createPersistentNotification({
+        userId: MASTER_ADMIN_ID,
+        title: '⚖️ Seller Appealed AI Screening Flag',
+        message: `Listing ${reqId.slice(0, 8)} appeal submitted: ${reason.trim()}`,
+        type: 'ai_appeal',
+        referenceId: reqId,
+        dedupeKey: `ai_appeal_${reqId}`
+      });
+    }
     if (typeof showToast === 'function') showToast('Appeal submitted to Administrator for review.', 'success');
     if (typeof refreshRequestsAndOffers === 'function') await refreshRequestsAndOffers();
     if (typeof openCurrentRoleDashboard === 'function') openCurrentRoleDashboard();

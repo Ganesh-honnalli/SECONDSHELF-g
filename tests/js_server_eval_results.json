@@ -7,7 +7,7 @@
     "Trust Score drops by 12 points only upon confirmed dispute",
     "Smart Book Valuation explains MRP %, condition adjustment & edition/demand multipliers",
     "TC17 Smart Recycler Matching excludes over-capacity, out-of-radius, and unapproved depots",
-    "JS Dijkstra computed Hubli->Bengaluru road path: 411 km in 0.503 ms"
+    "JS Dijkstra computed Hubli->Bengaluru road path: 411 km in 0.544 ms"
   ],
   "server_security_tests": [
     "server.js /api/health responded 200 OK",

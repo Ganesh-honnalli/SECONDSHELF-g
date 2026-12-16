@@ -4275,24 +4275,36 @@ async function refreshRequestsAndOffers() {
   }
 }
 
-// Setup Supabase Realtime subscriptions
+// Setup Supabase Realtime subscriptions (strictly scoped to current logged-in recipient)
 function setupRealtimeSubscriptions() {
   if (!supabase) return;
 
   try {
-    supabase.channel('public:table-updates')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications' }, payload => {
+    if (state.realtimeChannel) {
+      Promise.resolve(supabase.removeChannel(state.realtimeChannel)).catch(() => {});
+      state.realtimeChannel = null;
+    }
+
+    const notifListenerConfig = state.currentUser?.id
+      ? { event: '*', schema: 'public', table: 'notifications', filter: `user_id=eq.${state.currentUser.id}` }
+      : { event: '*', schema: 'public', table: 'notifications' };
+
+    state.realtimeChannel = supabase.channel(`public:table-updates:${state.currentUser?.id || 'anon'}`)
+      .on('postgres_changes', notifListenerConfig, payload => {
         if (!state.currentUser) return;
         const targetUserId = payload.new?.user_id || payload.old?.user_id;
-        const isRecipient = targetUserId === state.currentUser.id || 
-                            (state.currentUser.role === 'admin' && targetUserId === MASTER_ADMIN_ID);
-
-        if (!isRecipient) return;
+        if (targetUserId !== state.currentUser.id) return;
 
         if (payload.eventType === 'INSERT') {
-          if (!state.notifications.some(n => n.id === payload.new.id)) {
+          const dupExists = state.notifications.some(
+            n => n.id === payload.new.id || (payload.new.dedupe_key && n.dedupe_key === payload.new.dedupe_key)
+          );
+          if (!dupExists) {
             state.notifications.unshift(payload.new);
             updateNotificationBellUI();
+            if (typeof refreshCurrentDashboardNotificationPanels === 'function') {
+              refreshCurrentDashboardNotificationPanels();
+            }
             showWhatsAppFloatingToast(
               payload.new.title,
               payload.new.message,
@@ -4313,6 +4325,9 @@ function setupRealtimeSubscriptions() {
             state.notifications.unshift(payload.new);
           }
           updateNotificationBellUI();
+          if (typeof refreshCurrentDashboardNotificationPanels === 'function') {
+            refreshCurrentDashboardNotificationPanels();
+          }
           const modal = document.getElementById('modal-notifications');
           if (modal && !modal.classList.contains('hidden')) {
             renderWhatsAppNotifications();
@@ -4320,6 +4335,9 @@ function setupRealtimeSubscriptions() {
         } else if (payload.eventType === 'DELETE') {
           state.notifications = state.notifications.filter(n => n.id !== payload.old?.id);
           updateNotificationBellUI();
+          if (typeof refreshCurrentDashboardNotificationPanels === 'function') {
+            refreshCurrentDashboardNotificationPanels();
+          }
           const modal = document.getElementById('modal-notifications');
           if (modal && !modal.classList.contains('hidden')) {
             renderWhatsAppNotifications();
@@ -4915,10 +4933,17 @@ async function logout() {
     await logUserSessionEvent('exit');
   }
   if (supabase) {
+    if (state.realtimeChannel) {
+      await supabase.removeChannel(state.realtimeChannel).catch(() => {});
+      state.realtimeChannel = null;
+    }
     await supabase.auth.signOut();
   }
   state.currentUser = null;
   state.currentSession = null;
+  state.notifications = [];
+  state.adminLiveNotifications = [];
+  updateNotificationBellUI();
   updateUserRoleUI();
   showSection('home');
   showToast('Signed out successfully.', 'info');
@@ -5634,15 +5659,16 @@ async function handleSendOfferSubmit(event) {
 
         await supabase.from('book_requests').update({ status: 'Offer Received' }).eq('id', reqId);
 
-        // Notify seller
+        // Notify seller (deduplicated + RLS-safe)
         const req = state.bookRequests.find(r => r.id === reqId);
         if (req) {
-          await supabase.from('notifications').insert({
-            user_id: req.user_id,
+          await createPersistentNotification({
+            userId: req.user_id,
             title: 'New Offer Received for Book',
             message: `Stall offer of ₹${amount.toFixed(2)} received for ${req.title}.`,
-            notification_type: 'new_offer',
-            reference_id: reqId
+            type: 'new_offer',
+            referenceId: reqId,
+            dedupeKey: `book_offer_seller_${reqId}_${stall.id}`
           });
         }
       }
@@ -5680,15 +5706,16 @@ async function handleSendOfferSubmit(event) {
 
       await supabase.from('scrap_requests').update({ status: 'Offer Received' }).eq('id', reqId);
 
-      // Notify seller
+      // Notify seller (deduplicated + RLS-safe)
       const req = state.wasteRequests.find(r => r.id === reqId);
       if (req) {
-        await supabase.from('notifications').insert({
-          user_id: req.user_id,
+        await createPersistentNotification({
+          userId: req.user_id,
           title: 'New Scrap Quote Received',
           message: `Scrap dealer proposed ₹${rateKg}/kg (Total Est: ₹${amount.toFixed(2)}) for your request.`,
-          notification_type: 'new_offer',
-          reference_id: reqId
+          type: 'new_offer',
+          referenceId: reqId,
+          dedupeKey: `scrap_offer_seller_${reqId}_${scrap.id}`
         });
       }
     }
@@ -5755,13 +5782,14 @@ async function acceptOffer(type, reqId, offerId) {
             participant_2: stallUserId
           });
 
-          // Notify stall owner in real-time
-          await supabase.from('notifications').insert({
-            user_id: stallUserId,
+          // Notify stall owner in real-time (deduplicated + RLS-safe)
+          await createPersistentNotification({
+            userId: stallUserId,
             title: 'Offer Accepted by Seller! 📚',
             message: `Seller accepted your offer of ₹${agreedAmt}. Deal reserved and direct chat unlocked.`,
-            notification_type: 'offer_accepted',
-            reference_id: trx.id
+            type: 'offer_accepted',
+            referenceId: reqId,
+            dedupeKey: `book_accept_stall_${reqId}_${stallUserId}`
           });
         }
 
@@ -5808,13 +5836,14 @@ async function acceptOffer(type, reqId, offerId) {
             participant_2: scrapUserId
           });
 
-          // Notify scrap owner
-          await supabase.from('notifications').insert({
-            user_id: scrapUserId,
+          // Notify scrap owner (deduplicated + RLS-safe)
+          await createPersistentNotification({
+            userId: scrapUserId,
             title: 'Scrap Rate Quote Accepted! ♻️',
             message: `Seller accepted your rate quote. Doorstep collection scheduling and chat unlocked.`,
-            notification_type: 'offer_accepted',
-            reference_id: trx.id
+            type: 'offer_accepted',
+            referenceId: reqId,
+            dedupeKey: `scrap_accept_owner_${reqId}_${scrapUserId}`
           });
         }
       }
@@ -5906,12 +5935,13 @@ async function handleCounterOfferSubmit(event) {
         await supabase.from('book_requests').update({ status: 'Offer Revised' }).eq('id', reqId);
 
         if (partnerUserId) {
-          await supabase.from('notifications').insert({
-            user_id: partnerUserId,
+          await createPersistentNotification({
+            userId: partnerUserId,
             title: 'Counteroffer Proposed by Seller 🤝',
             message: `Seller proposed ₹${counterAmt.toFixed(2)} for book request. Notes: ${notes || 'Condition valuation revision'}.`,
-            notification_type: 'counter_offer',
-            reference_id: reqId
+            type: 'counter_offer',
+            referenceId: reqId,
+            dedupeKey: `book_counter_${offerId}`
           });
         }
       } else {
@@ -5927,12 +5957,13 @@ async function handleCounterOfferSubmit(event) {
         await supabase.from('scrap_requests').update({ status: 'Offer Revised' }).eq('id', reqId);
 
         if (partnerUserId) {
-          await supabase.from('notifications').insert({
-            user_id: partnerUserId,
+          await createPersistentNotification({
+            userId: partnerUserId,
             title: 'Scrap Counteroffer Proposed 🤝',
             message: `Seller proposed revised payout of ₹${counterAmt.toFixed(2)}.`,
-            notification_type: 'counter_offer',
-            reference_id: reqId
+            type: 'counter_offer',
+            referenceId: reqId,
+            dedupeKey: `scrap_counter_${offerId}`
           });
         }
       }
@@ -6048,12 +6079,13 @@ async function handleScheduleCollectionSubmit(event) {
       }).eq('id', reqId);
 
       if (req?.user_id) {
-        await supabase.from('notifications').insert({
-          user_id: req.user_id,
+        await createPersistentNotification({
+          userId: req.user_id,
           title: 'Scrap Pickup Scheduled 📅',
           message: `Recycling dealer scheduled collection for ${schedDate} (${schedSlot}). Digital scale weighing will take place at your doorstep.`,
-          notification_type: 'collection_scheduled',
-          reference_id: reqId
+          type: 'collection_scheduled',
+          referenceId: reqId,
+          dedupeKey: `scrap_sched_${reqId}_${schedDate}`
         });
       }
     } catch (err) {
@@ -6135,12 +6167,13 @@ async function handleRecordScrapWeightSubmit(event) {
       }).eq('id', reqId);
 
       if (req?.user_id) {
-        await supabase.from('notifications').insert({
-          user_id: req.user_id,
+        await createPersistentNotification({
+          userId: req.user_id,
           title: 'Scrap Weighed on Digital Scale ⚖️',
           message: `Actual weight recorded: ${actualKg} kg at ₹${rate}/kg. Final payout: ₹${finalAmount.toFixed(2)}. Please confirm receipt once paid.`,
-          notification_type: 'weight_recorded',
-          reference_id: reqId
+          type: 'weight_recorded',
+          referenceId: reqId,
+          dedupeKey: `scrap_weigh_${reqId}_${actualKg}`
         });
       }
     } catch (err) {
@@ -6227,13 +6260,14 @@ async function handleRecordPaymentSubmit(event) {
           await supabase.from('scrap_requests').update({ status: 'Payment Pending' }).eq('id', trx.request_id);
         }
 
-        // Notify seller to confirm payment
-        await supabase.from('notifications').insert({
-          user_id: trx.user_id,
+        // Notify seller to confirm payment (deduplicated + RLS-safe)
+        await createPersistentNotification({
+          userId: trx.user_id,
           title: 'Payment Recorded — Action Required',
           message: `Buyer recorded payment of ₹${amount.toFixed(2)} (${method.toUpperCase()}). Please verify funds and click "Confirm Payment Received".`,
-          notification_type: 'payment_recorded',
-          reference_id: trx.id
+          type: 'payment_recorded',
+          referenceId: trx.request_id || trx.id,
+          dedupeKey: `pay_rec_${trx.id}`
         });
       }
 
@@ -6307,13 +6341,14 @@ async function executePaymentConfirmation() {
           status: 'confirmed'
         }).eq('transaction_id', trx.id);
 
-        // Notify partner
-        await supabase.from('notifications').insert({
-          user_id: trx.partner_user_id,
+        // Notify partner (deduplicated + RLS-safe)
+        await createPersistentNotification({
+          userId: trx.partner_user_id,
           title: 'Order Finalized! Payment Confirmed ✅',
           message: `The seller confirmed receipt of payment. Transaction #${trx.transaction_number} is officially Completed!`,
-          notification_type: 'order_completed',
-          reference_id: trx.id
+          type: 'order_completed',
+          referenceId: trx.request_id || trx.id,
+          dedupeKey: `trx_done_partner_${trx.id}`
         });
       }
 
@@ -6599,10 +6634,15 @@ function renderTransactionHistory(role) {
 // CENTRALIZED NOTIFICATION DISPATCHERS & PERSISTENCE
 // ====================================================================
 
-// Persistent notification creator: persists directly to Supabase with local fallback
-async function createPersistentNotification({ userId, title, message, type, referenceId }) {
+// Persistent notification creator: deduplicated DB write + trusted server endpoint fallback
+async function createPersistentNotification({ userId, title, message, type, referenceId, dedupeKey, actionTarget }) {
   if (!userId) {
     console.warn('createPersistentNotification: missing recipient userId');
+    return null;
+  }
+
+  const effectiveDedupe = dedupeKey || (referenceId && type ? `${type}_${referenceId}_${userId}` : null);
+  if (effectiveDedupe && (state.notifications || []).some(n => n.dedupe_key === effectiveDedupe && n.user_id === userId)) {
     return null;
   }
 
@@ -6612,114 +6652,109 @@ async function createPersistentNotification({ userId, title, message, type, refe
     message: message || '',
     notification_type: type || 'system',
     reference_id: referenceId || null,
+    dedupe_key: effectiveDedupe,
+    action_target: actionTarget || null,
     is_read: false
   };
 
   if (supabase) {
     try {
-      const { data, error } = await supabase.from('notifications').insert(payload).select().maybeSingle();
-      if (error) {
-        console.warn('Direct notification insert error:', error.message);
-      } else if (data) {
-        // If current user is recipient, update local state immediately
-        const isRecipient = state.currentUser && (
-          state.currentUser.id === userId || 
-          (state.currentUser.role === 'admin' && userId === MASTER_ADMIN_ID)
-        );
-        if (isRecipient && !state.notifications.some(n => n.id === data.id)) {
-          state.notifications.unshift(data);
-          updateNotificationBellUI();
+      // Only same-user inserts succeed under strict recipient RLS; cross-user alerts use DB triggers or /api/notify-owners
+      if (state.currentUser?.id === userId) {
+        let { data, error } = await supabase.from('notifications').insert(payload).select().maybeSingle();
+        if (error && String(error.message || '').includes('column')) {
+          const { dedupe_key, action_target, ...legacyPayload } = payload;
+          const retry = await supabase.from('notifications').insert(legacyPayload).select().maybeSingle();
+          data = retry.data;
+          error = retry.error;
         }
-        return data;
+        if (data) {
+          if (!state.notifications.some(n => n.id === data.id)) {
+            state.notifications.unshift(data);
+            updateNotificationBellUI();
+            refreshCurrentDashboardNotificationPanels();
+          }
+          return data;
+        }
+        if (error && error.code === '23505') return null; // Deduplicated cleanly
+      } else {
+        // Cross-user notification: use authenticated backend dispatcher when local server is available;
+        // DB triggers in Migration 07 already emit notifications automatically for all table events!
+        const { data: { session } } = await supabase.auth.getSession();
+        if (session?.access_token) {
+          const apiRes = await fetch('/api/notify-owners', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+            body: JSON.stringify({
+              type: payload.notification_type,
+              requestId: payload.reference_id,
+              title: payload.title,
+              message: payload.message,
+              targetUserId: userId,
+              dedupeKey: effectiveDedupe,
+              actionTarget: actionTarget || null
+            })
+          }).catch(() => null);
+          if (apiRes?.ok) return await apiRes.json();
+        }
       }
     } catch (e) {
-      console.warn('createPersistentNotification error:', e);
+      console.warn('createPersistentNotification suppressed error:', e);
     }
   }
 
-  // Offline / fallback local notification
-  const isRecipient = state.currentUser && (
-    state.currentUser.id === userId || 
-    (state.currentUser.role === 'admin' && userId === MASTER_ADMIN_ID)
-  );
-  if (isRecipient) {
-    const localNotif = {
-      id: 'local_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
-      created_at: new Date().toISOString(),
-      ...payload
-    };
-    state.notifications.unshift(localNotif);
-    updateNotificationBellUI();
-    return localNotif;
-  }
   return null;
 }
 
-// Batch dispatch notifications to all approved book stalls upon book upload
+// Batch dispatch notifications to all approved book stalls upon book upload (with dedupe & server fallback)
 async function dispatchBookUploadNotifications(bookReq) {
   if (!supabase) return;
   try {
-    const { data: stalls, error: stallErr } = await supabase
-      .from('book_stalls')
-      .select('user_id, stall_name')
-      .eq('approval_status', 'approved');
-
-    if (stallErr) console.warn('Error fetching approved stalls:', stallErr.message);
-    if (!stalls || stalls.length === 0) return;
-
-    const notifs = stalls.filter(s => s.user_id).map(s => ({
-      user_id: s.user_id,
-      title: 'New Used Textbook Uploaded 📚',
-      message: `Book: "${bookReq.title || 'Textbook'}" (${bookReq.subject || 'General'}) | Condition: ${bookReq.condition || 'Used'} | Expected: ₹${parseFloat(bookReq.price || bookReq.expected_price || 0).toFixed(2)} | Location: ${bookReq.location || 'Local Campus'}`,
-      notification_type: 'new_book_request',
-      reference_id: bookReq.id,
-      is_read: false
-    }));
-
-    if (notifs.length > 0) {
-      const { error: insErr } = await supabase.from('notifications').insert(notifs);
-      if (insErr) console.warn('Error dispatching book notifications batch:', insErr.message);
+    const { data: { session } } = await supabase.auth.getSession();
+    if (session?.access_token) {
+      const res = await fetch('/api/notify-owners', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+        body: JSON.stringify({
+          type: 'book_upload',
+          requestId: bookReq.id,
+          bookTitle: bookReq.title,
+          author: bookReq.subject,
+          condition: bookReq.condition,
+          price: bookReq.price,
+          pickupLocation: bookReq.location
+        })
+      }).catch(() => null);
+      if (res?.ok) return;
     }
   } catch (err) {
-    console.warn('dispatchBookUploadNotifications exception:', err);
+    console.warn('dispatchBookUploadNotifications suppressed error:', err);
   }
 }
 
 // Batch dispatch notifications to approved scrap owners when weight >= 10 kg
 async function dispatchScrapUploadNotifications(scrapReq) {
   const weight = parseFloat(scrapReq.weight || scrapReq.estimated_weight_kg || 0);
-
-  // STRICT REQUIREMENT: Only notify scrap owners when weight >= 10 kg
-  if (weight < 10.0) {
-    console.log(`Scrap request ${scrapReq.id} has weight ${weight} kg (< 10 kg). Skipping scrap owner notification.`);
-    return;
-  }
-
+  if (weight < 10.0) return;
   if (!supabase) return;
   try {
-    const { data: owners, error: ownerErr } = await supabase
-      .from('scrap_owners')
-      .select('user_id, business_name')
-      .eq('approval_status', 'approved');
-
-    if (ownerErr) console.warn('Error fetching approved scrap owners:', ownerErr.message);
-    if (!owners || owners.length === 0) return;
-
-    const notifs = owners.filter(o => o.user_id).map(o => ({
-      user_id: o.user_id,
-      title: 'New Scrap Collection Request (≥10kg) ♻️',
-      message: `Waste Type: ${scrapReq.scrap_type || scrapReq.paper_type || 'Paper'} | Weight: ${weight} kg | Location: ${scrapReq.pickup_area || ('PIN ' + scrapReq.pickup_pin)}`,
-      notification_type: 'new_scrap_request',
-      reference_id: scrapReq.id,
-      is_read: false
-    }));
-
-    if (notifs.length > 0) {
-      const { error: insErr } = await supabase.from('notifications').insert(notifs);
-      if (insErr) console.warn('Error dispatching scrap notifications batch:', insErr.message);
+    const { data: { session } } = await supabase.auth.getSession();
+    if (session?.access_token) {
+      await fetch('/api/notify-owners', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+        body: JSON.stringify({
+          type: 'scrap_request',
+          requestId: scrapReq.id,
+          weightKg: weight,
+          paperType: scrapReq.scrap_type || scrapReq.paper_type,
+          pinCode: scrapReq.pickup_pin,
+          address: scrapReq.pickup_address || scrapReq.pickup_area
+        })
+      }).catch(() => null);
     }
   } catch (err) {
-    console.warn('dispatchScrapUploadNotifications exception:', err);
+    console.warn('dispatchScrapUploadNotifications suppressed error:', err);
   }
 }
 
@@ -6796,18 +6831,25 @@ function isScrapNotification(n) {
          title.includes('scrap') || title.includes('raddi') || title.includes('recycl');
 }
 
-function isTransactionNotification(n) {
-  if (isApprovalNotification(n)) return false;
+function isSecurityOrAiNotification(n) {
   const type = (n.notification_type || '').toLowerCase();
   const title = (n.title || '').toLowerCase();
-  return ['payment_recorded', 'order_completed', 'offer_accepted', 'counter_offer', 'offer_rejected', 'counter_offer_declined', 'new_offer', 'transaction'].includes(type) ||
-         title.includes('payment') || title.includes('offer') || title.includes('payout') || title.includes('order');
+  return ['security_alert', 'duplicate_alert', 'ai_review_required', 'ai_appeal', 'ai_dispute', 'admin_ai_review', 'book_verification_result', 'owner_status_audit', 'platform_alert'].includes(type) ||
+         title.includes('ai review') || title.includes('suspicious') || title.includes('duplicate') || title.includes('verification') || title.includes('suspended');
+}
+
+function isTransactionNotification(n) {
+  if (isApprovalNotification(n) || isSecurityOrAiNotification(n)) return false;
+  const type = (n.notification_type || '').toLowerCase();
+  const title = (n.title || '').toLowerCase();
+  return ['payment_recorded', 'order_completed', 'offer_accepted', 'counter_offer', 'offer_rejected', 'counter_offer_declined', 'new_offer', 'handover_update', 'transaction_completed', 'transaction'].includes(type) ||
+         title.includes('payment') || title.includes('offer') || title.includes('payout') || title.includes('order') || title.includes('handover');
 }
 
 // Filter tab switcher
 function filterWhatsAppNotifications(category) {
   currentWhatsAppNotifFilter = category;
-  const categories = ['all', 'books', 'scrap', 'approvals', 'transactions'];
+  const categories = ['all', 'books', 'scrap', 'approvals', 'transactions', 'security'];
   categories.forEach(cat => {
     const btn = document.getElementById(`notif-filter-${cat}`);
     if (btn) {
@@ -6833,7 +6875,8 @@ function renderWhatsAppNotifications() {
   const container = document.getElementById('notifications-list-container');
   if (!container) return;
 
-  const notifs = state.notifications || [];
+  const myUserId = state.currentUser?.id;
+  const notifs = (state.notifications || []).filter(n => !myUserId || n.user_id === myUserId);
 
   // 1. Compute category counts and update filter badge UI
   const countAll = notifs.length;
@@ -6841,18 +6884,21 @@ function renderWhatsAppNotifications() {
   const countScrap = notifs.filter(isScrapNotification).length;
   const countApprovals = notifs.filter(isApprovalNotification).length;
   const countTransactions = notifs.filter(isTransactionNotification).length;
+  const countSecurity = notifs.filter(isSecurityOrAiNotification).length;
 
   const elAll = document.getElementById('notif-count-all');
   const elBooks = document.getElementById('notif-count-books');
   const elScrap = document.getElementById('notif-count-scrap');
   const elApprovals = document.getElementById('notif-count-approvals');
   const elTransactions = document.getElementById('notif-count-transactions');
+  const elSecurity = document.getElementById('notif-count-security');
 
   if (elAll) elAll.textContent = countAll;
   if (elBooks) elBooks.textContent = countBooks;
   if (elScrap) elScrap.textContent = countScrap;
   if (elApprovals) elApprovals.textContent = countApprovals;
   if (elTransactions) elTransactions.textContent = countTransactions;
+  if (elSecurity) elSecurity.textContent = countSecurity;
 
   // 2. Filter list based on current active tab
   let filtered = notifs;
@@ -6860,6 +6906,7 @@ function renderWhatsAppNotifications() {
   else if (currentWhatsAppNotifFilter === 'scrap') filtered = notifs.filter(isScrapNotification);
   else if (currentWhatsAppNotifFilter === 'approvals') filtered = notifs.filter(isApprovalNotification);
   else if (currentWhatsAppNotifFilter === 'transactions') filtered = notifs.filter(isTransactionNotification);
+  else if (currentWhatsAppNotifFilter === 'security') filtered = notifs.filter(isSecurityOrAiNotification);
 
   // 3. Handle empty state
   if (filtered.length === 0) {
@@ -7030,87 +7077,204 @@ function renderWhatsAppNotifications() {
   }).join('');
 }
 
-// Contextual action & notification click handler
-async function handleNotificationClick(notifId, type, refId, action = 'view') {
-  // Mark as read in Supabase and local state
-  if (supabase && notifId && !String(notifId).startsWith('local_')) {
+// Helper: Scroll cleanly to and pulse-highlight a request or transaction card in the active dashboard
+function scrollToDashboardRequest(refId) {
+  if (!refId || refId === 'null' || refId === 'undefined') return false;
+  const selectorList = [
+    `[data-request-id="${refId}"]`,
+    `[data-transaction-id="${refId}"]`
+  ];
+  for (const sel of selectorList) {
+    const el = document.querySelector(sel);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el.classList.add('ring-2', 'ring-emerald-500', 'ring-offset-2');
+      setTimeout(() => el.classList.remove('ring-2', 'ring-emerald-500', 'ring-offset-2'), 3500);
+      return true;
+    }
+  }
+  return false;
+}
+
+async function markNotificationAsRead(notifId) {
+  if (supabase && notifId && !String(notifId).startsWith('local_') && state.currentUser?.id) {
     try {
-      await supabase.from('notifications').update({ is_read: true }).eq('id', notifId);
+      await supabase
+        .from('notifications')
+        .update({ is_read: true, read_at: new Date().toISOString() })
+        .eq('id', notifId)
+        .eq('user_id', state.currentUser.id);
     } catch (e) {
-      console.warn('handleNotificationClick mark read error:', e);
+      try {
+        await supabase.from('notifications').update({ is_read: true }).eq('id', notifId).eq('user_id', state.currentUser.id);
+      } catch (e2) {}
     }
   }
   const notif = (state.notifications || []).find(n => n.id === notifId);
   if (notif) notif.is_read = true;
   updateNotificationBellUI();
+  refreshCurrentDashboardNotificationPanels();
+}
+
+// Shared inline Notification Bell + Feed Panel rendered in ALL 4 role dashboards
+function renderDashboardNotificationPanel(roleLabel = 'Account') {
+  const myUserId = state.currentUser?.id;
+  const allMine = (state.notifications || []).filter(n => !myUserId || n.user_id === myUserId);
+  const unreadCount = allMine.filter(n => !n.is_read).length;
+  const esc = window.SecondShelfSecurity?.escapeHtml || (v => String(v || ''));
+  const latest = allMine.slice(0, 6);
+
+  return `
+    <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-5 space-y-3" data-role-notif-panel="${esc(roleLabel)}">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
+        <div class="flex items-center gap-2.5">
+          <button type="button" onclick="openNotificationsModal()" class="relative bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-300 p-2 rounded-lg transition" title="Open Full Notifications Inbox">
+            <span class="text-base">🔔</span>
+            ${unreadCount > 0 ? `<span class="dash-notif-badge absolute -top-1.5 -right-1.5 bg-rose-600 text-white text-[10px] font-black px-1.5 py-0.2 rounded-full">${unreadCount}</span>` : ''}
+          </button>
+          <div>
+            <h3 class="font-extrabold text-sm text-slate-900 flex items-center gap-2">
+              <span>${esc(roleLabel)} Notifications</span>
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${unreadCount > 0 ? 'bg-rose-100 text-rose-800 border border-rose-200' : 'bg-emerald-100 text-emerald-800 border border-emerald-200'}">
+                ${unreadCount} Unread • ${allMine.length} Total
+              </span>
+            </h3>
+            <p class="text-[11px] text-slate-500">Live Supabase Realtime feed • Click any notification to jump directly to the request or transaction.</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-2">
+          ${unreadCount > 0 ? `
+            <button type="button" onclick="markAllNotificationsAsRead()" class="bg-emerald-700 hover:bg-emerald-800 text-white font-bold px-3 py-1 rounded-lg text-[11px] shadow-sm">
+              ✓✓ Mark All Read
+            </button>
+          ` : ''}
+          <button type="button" onclick="openNotificationsModal()" class="bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold px-3 py-1 rounded-lg text-[11px] border">
+            Open Full Feed →
+          </button>
+        </div>
+      </div>
+
+      ${latest.length === 0 ? `
+        <div class="text-xs text-slate-500 bg-slate-50 rounded-lg p-4 text-center border border-dashed border-slate-200">
+          No notifications yet for this ${esc(roleLabel)} account. Real-time updates will appear here automatically.
+        </div>
+      ` : `
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+          ${latest.map(n => {
+            const isRead = Boolean(n.is_read);
+            const ts = n.created_at ? new Date(n.created_at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'Just now';
+            const refShort = n.reference_id ? String(n.reference_id).slice(0, 8) : '';
+            return `
+              <div class="p-3 rounded-xl border transition flex items-start justify-between gap-2 text-xs cursor-pointer ${isRead ? 'bg-slate-50/70 border-slate-200 opacity-85' : 'bg-emerald-50/50 border-emerald-300 shadow-xs'}" onclick="handleNotificationClick('${n.id}', '${esc(n.notification_type)}', '${esc(n.reference_id || '')}', 'view')">
+                <div class="min-w-0 flex-1 space-y-1">
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    ${!isRead ? '<span class="w-2 h-2 rounded-full bg-emerald-600 inline-block flex-shrink-0"></span>' : ''}
+                    <strong class="text-slate-900 truncate">${esc(n.title)}</strong>
+                    ${refShort ? `<span class="font-mono text-[10px] px-1.5 py-0.2 rounded bg-white border text-slate-600">#${esc(refShort)}</span>` : ''}
+                  </div>
+                  <p class="text-[11px] text-slate-600 line-clamp-2">${esc(n.message)}</p>
+                  <div class="text-[10px] text-slate-400">${esc(ts)} • ${esc(n.notification_type || 'system')}</div>
+                </div>
+                ${!isRead ? `
+                  <button type="button" onclick="event.stopPropagation(); markNotificationAsRead('${n.id}')" class="bg-white hover:bg-emerald-100 text-emerald-800 border border-emerald-300 font-bold px-2 py-0.5 rounded text-[10px] whitespace-nowrap">
+                    Mark Read
+                  </button>
+                ` : '<span class="text-[10px] text-slate-400 font-bold">Read ✓✓</span>'}
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `}
+    </div>
+  `;
+}
+
+function refreshCurrentDashboardNotificationPanels() {
+  document.querySelectorAll('[data-role-notif-panel]').forEach(panel => {
+    const label = panel.getAttribute('data-role-notif-panel') || 'Account';
+    panel.outerHTML = renderDashboardNotificationPanel(label);
+  });
+}
+
+// Contextual action & notification click handler (navigates reliably to valid sections, tabs, modals & request cards)
+async function handleNotificationClick(notifId, type, refId, action = 'view') {
+  await markNotificationAsRead(notifId);
   closeModal('modal-notifications');
 
-  // Direct contextual actions
-  if (type === 'admin_approval') {
-    if (action === 'approve') {
+  const safeType = String(type || '').toLowerCase();
+
+  // 1. Admin Alerts & Moderation Navigation
+  if (state.currentUser?.role === 'admin' && ['admin_approval', 'ai_review_required', 'duplicate_alert', 'ai_appeal', 'ai_dispute', 'security_alert', 'owner_status_audit', 'transaction_completed', 'platform_alert'].includes(safeType)) {
+    if (safeType === 'admin_approval') {
       const stall = (state.bookStalls || []).find(s => s.user_id === refId || s.id === refId);
       const scrap = (state.scrapOwners || []).find(s => s.user_id === refId || s.id === refId);
-      if (stall) {
-        await approveBusiness('stall', stall.id);
-        return;
-      } else if (scrap) {
-        await approveBusiness('scrap', scrap.id);
-        return;
-      }
-    } else if (action === 'reject') {
-      const stall = (state.bookStalls || []).find(s => s.user_id === refId || s.id === refId);
-      const scrap = (state.scrapOwners || []).find(s => s.user_id === refId || s.id === refId);
-      if (stall) {
-        await rejectBusiness('stall', stall.id);
-        return;
-      } else if (scrap) {
-        await rejectBusiness('scrap', scrap.id);
-        return;
-      }
+      if (action === 'approve' && stall) { await approveBusiness('stall', stall.id); return; }
+      if (action === 'approve' && scrap) { await approveBusiness('scrap', scrap.id); return; }
+      if (action === 'reject' && stall) { await rejectBusiness('stall', stall.id); return; }
+      if (action === 'reject' && scrap) { await rejectBusiness('scrap', scrap.id); return; }
+
+      showSection('dashboard');
+      openCurrentRoleDashboard();
+      setTimeout(() => {
+        if (typeof setAdminTab === 'function') setAdminTab('approvals');
+        if (stall) openAdminReviewModal('stall', stall.id);
+        else if (scrap) openAdminReviewModal('scrap', scrap.id);
+      }, 150);
+      return;
     }
 
-    // Default: View details modal in admin console
-    showSection('admin-dashboard');
-    setAdminTab('approvals');
-    const stall = (state.bookStalls || []).find(s => s.user_id === refId || s.id === refId);
-    const scrap = (state.scrapOwners || []).find(s => s.user_id === refId || s.id === refId);
-    if (stall) openAdminReviewModal('stall', stall.id);
-    else if (scrap) openAdminReviewModal('scrap', scrap.id);
+    showSection('dashboard');
+    openCurrentRoleDashboard();
+    setTimeout(() => {
+      if (['ai_review_required', 'duplicate_alert', 'ai_appeal', 'ai_dispute'].includes(safeType)) {
+        setAdminTab('book-verification');
+        if (refId && refId !== 'null') window.SecondShelfVerification?.openAiInspectionDetailModal?.(refId);
+      } else if (safeType === 'security_alert') {
+        setAdminTab('security-alerts');
+      } else if (safeType === 'owner_status_audit') {
+        setAdminTab('owner-management');
+      } else if (safeType === 'platform_alert') {
+        setAdminTab('complaints');
+      } else {
+        setAdminTab('website');
+      }
+    }, 150);
     return;
   }
 
-  if (type === 'new_book_request') {
-    if (state.currentUser?.role === 'book_stall') {
-      showSection('stall-dashboard');
-      setStallTab('incoming-requests');
-      if (refId && refId !== 'null' && refId !== 'undefined') {
-        setTimeout(() => {
-          if (typeof openBookOfferModal === 'function') openBookOfferModal(refId);
-        }, 300);
+  // 2. Book Stall Owner Navigation
+  if (safeType === 'new_book_request' && state.currentUser?.role === 'book_stall') {
+    showSection('dashboard');
+    openCurrentRoleDashboard();
+    setTimeout(() => {
+      if (action === 'offer' && refId && refId !== 'null') {
+        const book = (state.bookRequests || []).find(b => b.id === refId);
+        openSendOfferModal('book', refId, book?.ai_estimated_amount ?? book?.total_estimated_payout ?? 300);
+      } else {
+        scrollToDashboardRequest(refId);
       }
-    } else {
-      showSection('browse-books');
-    }
+    }, 150);
     return;
   }
 
-  if (type === 'new_scrap_request') {
-    if (state.currentUser?.role === 'scrap_owner' || state.currentUser?.role === 'raddi_owner') {
-      showSection('scrap-dashboard');
-      setScrapTab('pickup-requests');
+  // 3. Scrap Owner Navigation
+  if (safeType === 'new_scrap_request' && (state.currentUser?.role === 'scrap_owner' || state.currentUser?.role === 'raddi_owner')) {
+    showSection('dashboard');
+    openCurrentRoleDashboard();
+    setTimeout(() => {
       if (action === 'contact') {
         const req = (state.wasteRequests || []).find(r => r.id === refId);
         if (req) {
-          showToast(`Seller: ${req.seller_name || 'Student'} | Phone: ${req.seller_phone || 'Available in pickup view'}`, 'info');
+          showToast(`Seller: ${req.seller_name || 'Verified Seller'} | PIN: ${req.pickup_pin || 'Protected until offer accepted'}`, 'info');
         }
       }
-    } else {
-      showSection('browse-raddi');
-    }
+      scrollToDashboardRequest(refId);
+    }, 150);
     return;
   }
 
-  if (type === 'payment_recorded' && action === 'confirm') {
+  // 4. Payment Confirmation Modal
+  if (safeType === 'payment_recorded' && action === 'confirm') {
     const trx = (state.transactions || []).find(t => t.id === refId || t.request_id === refId);
     if (trx) {
       openPaymentConfirmModal(trx.transaction_type, trx.request_id);
@@ -7118,29 +7282,37 @@ async function handleNotificationClick(notifId, type, refId, action = 'view') {
     }
   }
 
-  if (type === 'account_approved') {
-    if (state.currentUser?.role === 'book_stall') {
-      showSection('stall-dashboard');
-    } else if (state.currentUser?.role === 'scrap_owner' || state.currentUser?.role === 'raddi_owner') {
-      showSection('scrap-dashboard');
-    } else {
-      showSection('dashboard');
-    }
-    return;
-  }
-
-  if (type === 'new_offer' || type === 'counter_offer' || type === 'offer_accepted') {
+  // 5. Partner Approval Unlocked Notice
+  if (safeType === 'account_approved') {
+    showSection('dashboard');
     openCurrentRoleDashboard();
     return;
   }
 
-  // Fallback
+  // 6. AI Verification Report Inspection
+  if (safeType === 'book_verification_result' || safeType === 'admin_ai_review') {
+    showSection('dashboard');
+    openCurrentRoleDashboard();
+    setTimeout(() => {
+      if (!scrollToDashboardRequest(refId) && refId) {
+        window.SecondShelfVerification?.openAiInspectionDetailModal?.(refId);
+      }
+    }, 150);
+    return;
+  }
+
+  // 7. Default: navigate cleanly to current role dashboard and highlight matching request/transaction card
+  showSection('dashboard');
   openCurrentRoleDashboard();
+  setTimeout(() => {
+    scrollToDashboardRequest(refId);
+  }, 150);
 }
 
-// Update notification unread counter badge in navigation bar
+// Update notification unread counter badge in navigation bar + dashboard bells
 function updateNotificationBellUI() {
-  const unread = (state.notifications || []).filter(n => !n.is_read).length;
+  const myUserId = state.currentUser?.id;
+  const unread = (state.notifications || []).filter(n => (!myUserId || n.user_id === myUserId) && !n.is_read).length;
   const countEl = document.getElementById('notification-unread-count');
   if (countEl) {
     if (unread > 0) {
@@ -7156,13 +7328,23 @@ function updateNotificationBellUI() {
 async function markAllNotificationsAsRead() {
   if (supabase && state.currentUser) {
     try {
-      await supabase.from('notifications').update({ is_read: true }).eq('user_id', state.currentUser.id);
+      await supabase
+        .from('notifications')
+        .update({ is_read: true, read_at: new Date().toISOString() })
+        .eq('user_id', state.currentUser.id);
     } catch (e) {
-      console.warn('markAllNotificationsAsRead error:', e);
+      try {
+        await supabase.from('notifications').update({ is_read: true }).eq('user_id', state.currentUser.id);
+      } catch (e2) {
+        console.warn('markAllNotificationsAsRead error:', e2);
+      }
     }
   }
-  (state.notifications || []).forEach(n => n.is_read = true);
+  (state.notifications || []).forEach(n => {
+    if (!state.currentUser?.id || n.user_id === state.currentUser.id) n.is_read = true;
+  });
   updateNotificationBellUI();
+  refreshCurrentDashboardNotificationPanels();
   renderWhatsAppNotifications();
   showToast('All notifications marked as read ✓✓', 'success');
 }
@@ -7179,6 +7361,9 @@ if (typeof window !== 'undefined') {
   window.handleNotificationClick = handleNotificationClick;
   window.updateNotificationBellUI = updateNotificationBellUI;
   window.markAllNotificationsAsRead = markAllNotificationsAsRead;
+  window.markNotificationAsRead = markNotificationAsRead;
+  window.renderDashboardNotificationPanel = renderDashboardNotificationPanel;
+  window.scrollToDashboardRequest = scrollToDashboardRequest;
 
   // Admin Owner Management functions
   window.renderOwnerManagementTab = renderOwnerManagementTab;
@@ -7547,6 +7732,9 @@ function renderSellerDashboard(container) {
         </div>
       </div>
 
+      <!-- Notification Bell & Real-Time Alerts Panel -->
+      ${renderDashboardNotificationPanel('User / Seller')}
+
       <!-- Account Trust & Fraud Protection Widget -->
       <div id="seller-trust-widget"></div>
 
@@ -7633,7 +7821,7 @@ function renderSellerDashboard(container) {
               const normStatus = normalizeDisplayStatus(b.status);
 
               return `
-                <div class="border rounded-xl p-4 bg-slate-50/60 space-y-3">
+                <div data-request-id="${b.id}" class="border rounded-xl p-4 bg-slate-50/60 space-y-3 transition-shadow">
                   <div class="flex flex-col sm:flex-row sm:items-center justify-between border-b pb-2 gap-2">
                     <div class="flex items-start gap-3">
                       ${photo ? `
@@ -7787,7 +7975,7 @@ function renderSellerDashboard(container) {
               const normStatus = normalizeDisplayStatus(r.status);
 
               return `
-                <div class="border rounded-xl p-4 bg-slate-50/60 space-y-3">
+                <div data-request-id="${r.id}" class="border rounded-xl p-4 bg-slate-50/60 space-y-3 transition-shadow">
                   <div class="flex items-center justify-between border-b pb-2">
                     <div>
                       <span class="font-bold text-sm text-slate-900">${r.request_number}</span>
@@ -8041,6 +8229,9 @@ function renderStallDashboard(container) {
         </div>
       </div>
 
+      <!-- Notification Bell & Real-Time Alerts Panel -->
+      ${renderDashboardNotificationPanel('Book Stall Owner')}
+
       <!-- Book Stall Account Trust Score Widget -->
       <div id="stall-trust-widget"></div>
 
@@ -8060,7 +8251,7 @@ function renderStallDashboard(container) {
         ` : `
           <div class="space-y-3">
             ${availableBooks.map(b => `
-              <div class="border rounded-xl p-4 bg-slate-50/60 space-y-3">
+              <div data-request-id="${b.id}" class="border rounded-xl p-4 bg-slate-50/60 space-y-3 transition-shadow">
                 <div class="flex items-center justify-between border-b pb-2">
                   <div>
                     <span class="font-bold text-sm text-slate-900">${b.request_number}</span>
@@ -8109,7 +8300,7 @@ function renderStallDashboard(container) {
               const displayAmt = o.counter_amount || o.offered_amount;
 
               return `
-                <div class="border rounded-xl p-4 bg-slate-50/60 space-y-3">
+                <div data-request-id="${o.request_id}" class="border rounded-xl p-4 bg-slate-50/60 space-y-3 transition-shadow">
                   <div class="flex items-center justify-between border-b pb-2">
                     <div>
                       <span class="font-bold text-sm text-slate-900">Offer on Request #${o.request_id ? o.request_id.slice(0, 8) : 'ORD'}</span>
@@ -8317,6 +8508,9 @@ function renderRaddiOwnerDashboard(container) {
         </div>
       </div>
 
+      <!-- Notification Bell & Real-Time Alerts Panel -->
+      ${renderDashboardNotificationPanel('Scrap / Recycling Owner')}
+
       <!-- Recycler Account Trust Score Widget -->
       <div id="recycler-trust-widget"></div>
 
@@ -8368,7 +8562,7 @@ function renderRaddiOwnerDashboard(container) {
         ` : `
           <div class="space-y-3">
             ${eligibleRequests.map(r => `
-              <div class="border rounded-xl p-4 bg-slate-50/60 space-y-3">
+              <div data-request-id="${r.id}" class="border rounded-xl p-4 bg-slate-50/60 space-y-3 transition-shadow">
                 <div class="flex items-center justify-between border-b pb-2">
                   <div>
                     <span class="font-bold text-sm text-slate-900">${r.request_number}</span>
@@ -8411,7 +8605,7 @@ function renderRaddiOwnerDashboard(container) {
               const isAccepted = q.status === 'Accepted';
 
               return `
-                <div class="border rounded-xl p-4 bg-slate-50/60 space-y-3">
+                <div data-request-id="${q.request_id}" class="border rounded-xl p-4 bg-slate-50/60 space-y-3 transition-shadow">
                   <div class="flex items-center justify-between border-b pb-2">
                     <div>
                       <span class="font-bold text-sm text-slate-900">Pickup #${q.request_id ? q.request_id.slice(0, 8) : 'RAD'}</span>
@@ -8526,6 +8720,8 @@ function renderAdminDashboard(container) {
           🌍 Environmental Impact
         </button>
       </div>
+
+      ${renderDashboardNotificationPanel('Admin')}
 
       <!-- Tab Content Mount Container -->
       <div id="admin-tab-container"></div>
@@ -8902,30 +9098,49 @@ function setAdminTab(tab) {
             </span>
           </div>
 
-          ${(state.adminLiveNotifications && state.adminLiveNotifications.length > 0) ? `
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto pr-1">
-              ${state.adminLiveNotifications.map(n => `
-                <div class="bg-emerald-900/50 border border-emerald-700/60 rounded-lg p-2.5 text-xs flex items-center justify-between gap-2">
-                  <div>
-                    <div class="font-bold text-slate-100 flex items-center gap-1.5">
-                      <span>${n.bizType === 'Book Stall' ? '🏬' : '♻️'}</span>
-                      <span>${n.title}</span>
-                    </div>
-                    <div class="text-[11px] text-emerald-200 mt-0.5">
-                      Applicant: <strong>${n.applicantName}</strong> • Type: ${n.bizType} • ${n.time}
-                    </div>
-                  </div>
-                  <span class="text-[10px] px-2 py-0.5 rounded font-black uppercase ${n.status === 'APPROVED' ? 'bg-emerald-200 text-emerald-950' : n.status === 'REJECTED' ? 'bg-rose-200 text-rose-950' : 'bg-amber-200 text-amber-950'}">
-                    ${n.status}
-                  </span>
+          ${(() => {
+            const persistentRegNotifs = (state.notifications || [])
+              .filter(n => ['new_book_stall_application', 'new_scrap_owner_application', 'account_approved', 'account_rejected', 'account_suspended', 'owner_status_audit'].includes(n.notification_type))
+              .slice(0, 6)
+              .map(n => ({
+                bizType: n.notification_type?.includes('scrap') ? 'Scrap & Recycle' : 'Book Stall',
+                title: n.title,
+                applicantName: n.message,
+                time: n.created_at ? new Date(n.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Recent',
+                status: n.is_read ? 'READ' : 'UNREAD',
+                notificationId: n.id,
+                referenceId: n.reference_id,
+                notificationType: n.notification_type
+              }));
+            const liveItems = [...(state.adminLiveNotifications || []), ...persistentRegNotifs].slice(0, 8);
+            if (liveItems.length === 0) {
+              return `
+                <div class="text-xs text-emerald-300/80 flex items-center gap-2 py-1">
+                  <span>⚡</span> Connected to Supabase Realtime. New Book Stall & Scrap Owner registrations appear here instantly.
                 </div>
-              `).join('')}
-            </div>
-          ` : `
-            <div class="text-xs text-emerald-300/80 flex items-center gap-2 py-1">
-              <span>⚡</span> Connected to Supabase Realtime. New Book Stall & Scrap Owner registrations appear here instantly.
-            </div>
-          `}
+              `;
+            }
+            return `
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto pr-1">
+                ${liveItems.map(n => `
+                  <div ${n.notificationId ? `onclick="handleNotificationClick('${n.notificationId}', '${escapeHtml(n.notificationType || '')}', '${escapeHtml(n.referenceId || '')}')"` : ''} class="bg-emerald-900/50 border border-emerald-700/60 rounded-lg p-2.5 text-xs flex items-center justify-between gap-2 ${n.notificationId ? 'cursor-pointer hover:bg-emerald-800/60 transition' : ''}">
+                    <div>
+                      <div class="font-bold text-slate-100 flex items-center gap-1.5">
+                        <span>${n.bizType === 'Book Stall' ? '🏬' : '♻️'}</span>
+                        <span>${escapeHtml(n.title)}</span>
+                      </div>
+                      <div class="text-[11px] text-emerald-200 mt-0.5 line-clamp-2">
+                        ${escapeHtml(n.applicantName)} • ${escapeHtml(n.time)}
+                      </div>
+                    </div>
+                    <span class="text-[10px] px-2 py-0.5 rounded font-black uppercase flex-shrink-0 ${n.status === 'APPROVED' ? 'bg-emerald-200 text-emerald-950' : n.status === 'REJECTED' ? 'bg-rose-200 text-rose-950' : 'bg-amber-200 text-amber-950'}">
+                      ${escapeHtml(n.status)}
+                    </span>
+                  </div>
+                `).join('')}
+              </div>
+            `;
+          })()}
         </div>
 
         <!-- Section 1: BOOK STALL OWNER APPROVAL REQUESTS (Exact Requirement 4) -->
@@ -9420,11 +9635,13 @@ async function approveBusiness(type, id) {
           stall.approval_status = 'approved';
           stall.is_approved = true;
           await syncUserRole(stall.user_id, 'book_stall', true);
-          await supabase.from('notifications').insert({
-            user_id: stall.user_id,
+          await createPersistentNotification({
+            userId: stall.user_id,
             title: 'Book Stall Partner Approved! 🎉',
             message: 'Your bookstore application has been verified by Administrator. You now have full access to your Book Stall Console.',
-            notification_type: 'account_approved'
+            type: 'account_approved',
+            referenceId: id,
+            dedupeKey: `partner_approved_${id}`
           });
           addAdminLiveNotification('Book Stall Application Approved', stall.owner_name, 'Book Stall', 'APPROVED');
         }
@@ -9434,11 +9651,13 @@ async function approveBusiness(type, id) {
           scrap.approval_status = 'approved';
           scrap.is_approved = true;
           await syncUserRole(scrap.user_id, 'scrap_owner', true);
-          await supabase.from('notifications').insert({
-            user_id: scrap.user_id,
+          await createPersistentNotification({
+            userId: scrap.user_id,
             title: 'Scrap Depot Approved! 🎉',
             message: 'Your scrap paper recycling depot has been verified. You now have full access to your Scrap Recycler Console.',
-            notification_type: 'account_approved'
+            type: 'account_approved',
+            referenceId: id,
+            dedupeKey: `partner_approved_${id}`
           });
           addAdminLiveNotification('Scrap Business Approved', scrap.owner_name, 'Recycle & Scrap', 'APPROVED');
         }
@@ -9474,11 +9693,13 @@ async function rejectBusiness(type, id) {
           stall.approval_status = 'rejected';
           stall.is_approved = false;
           await syncUserRole(stall.user_id, 'seller', false);
-          await supabase.from('notifications').insert({
-            user_id: stall.user_id,
+          await createPersistentNotification({
+            userId: stall.user_id,
             title: 'Book Stall Application Update',
             message: 'Your Book Stall application was reviewed and rejected by Administrator.',
-            notification_type: 'account_rejected'
+            type: 'account_rejected',
+            referenceId: id,
+            dedupeKey: `partner_rejected_${id}`
           });
           addAdminLiveNotification('Book Stall Application Rejected', stall.owner_name, 'Book Stall', 'REJECTED');
         }
@@ -9488,11 +9709,13 @@ async function rejectBusiness(type, id) {
           scrap.approval_status = 'rejected';
           scrap.is_approved = false;
           await syncUserRole(scrap.user_id, 'seller', false);
-          await supabase.from('notifications').insert({
-            user_id: scrap.user_id,
+          await createPersistentNotification({
+            userId: scrap.user_id,
             title: 'Scrap Business Application Update',
             message: 'Your Scrap Business application was reviewed and rejected by Administrator.',
-            notification_type: 'account_rejected'
+            type: 'account_rejected',
+            referenceId: id,
+            dedupeKey: `partner_rejected_${id}`
           });
           addAdminLiveNotification('Scrap Business Rejected', scrap.owner_name, 'Recycle & Scrap', 'REJECTED');
         }
@@ -10346,15 +10569,15 @@ async function suspendBusiness(type, id, reason = '') {
           await supabase.from('profiles').update({ is_suspended: true }).eq('id', targetUserId);
         } catch (pErr) {}
 
-        // 3. Notify owner account (wrapped in try/catch in case of RLS)
-        try {
-          await supabase.from('notifications').insert({
-            user_id: targetUserId,
-            title: 'Account Suspended by Administration ⏸️',
-            message: reason ? `Your partner account for "${targetBizName}" has been temporarily suspended: ${reason}. Please contact support@secondshelf.in.` : `Your partner account for "${targetBizName}" has been temporarily suspended by administration.`,
-            notification_type: 'account_suspended'
-          });
-        } catch (nErr) {}
+        // 3. Notify owner account (deduplicated + RLS-safe)
+        await createPersistentNotification({
+          userId: targetUserId,
+          title: 'Account Suspended by Administration ⏸️',
+          message: reason ? `Your partner account for "${targetBizName}" has been temporarily suspended: ${reason}. Please contact support@secondshelf.in.` : `Your partner account for "${targetBizName}" has been temporarily suspended by administration.`,
+          type: 'account_suspended',
+          referenceId: id,
+          dedupeKey: `partner_suspended_${id}_${now.slice(0, 13)}`
+        });
       }
 
       // 4. Record audit log
@@ -10468,15 +10691,15 @@ async function reactivateBusiness(type, id) {
           }).eq('id', targetUserId);
         } catch (pErr) {}
 
-        // Notify owner
-        try {
-          await supabase.from('notifications').insert({
-            user_id: targetUserId,
-            title: 'Account Reactivated! 🎉',
-            message: `Your partner account for "${targetBizName}" has been reactivated by the administrator. Full access to your console is now restored.`,
-            notification_type: 'account_approved'
-          });
-        } catch (nErr) {}
+        // Notify owner (deduplicated + RLS-safe)
+        await createPersistentNotification({
+          userId: targetUserId,
+          title: 'Account Reactivated! 🎉',
+          message: `Your partner account for "${targetBizName}" has been reactivated by the administrator. Full access to your console is now restored.`,
+          type: 'account_approved',
+          referenceId: id,
+          dedupeKey: `partner_reactivated_${id}_${now.slice(0, 13)}`
+        });
       }
 
       // Record audit log
@@ -10594,15 +10817,15 @@ async function removeBusiness(type, id, reason = '') {
           await supabase.from('profiles').update({ is_suspended: true, role: 'seller' }).eq('id', targetUserId);
         } catch (pErr) {}
 
-        // Notify user
-        try {
-          await supabase.from('notifications').insert({
-            user_id: targetUserId,
-            title: 'Partner Partnership Removed',
-            message: reason ? `Your partner account for "${targetBizName}" has been deactivated: ${reason}. Historical transaction records remain safely archived.` : `Your partner account for "${targetBizName}" has been deactivated by administration.`,
-            notification_type: 'account_rejected'
-          });
-        } catch (nErr) {}
+        // Notify user (deduplicated + RLS-safe)
+        await createPersistentNotification({
+          userId: targetUserId,
+          title: 'Partner Partnership Removed',
+          message: reason ? `Your partner account for "${targetBizName}" has been deactivated: ${reason}. Historical transaction records remain safely archived.` : `Your partner account for "${targetBizName}" has been deactivated by administration.`,
+          type: 'account_rejected',
+          referenceId: id,
+          dedupeKey: `partner_removed_${id}`
+        });
       }
 
       // Record immutable security audit log (Requirement 4)

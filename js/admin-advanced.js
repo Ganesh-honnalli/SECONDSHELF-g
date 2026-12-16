@@ -302,14 +302,15 @@ window.SecondShelfAdminAdvanced = (function () {
       details: { request_id: reqId, decision: action, reason, corrected_category: corrCat || null, corrected_score: corrScoreRaw || null }
     }]);
 
-    if (sellerUserId) {
-      await window.supabase.from('notifications').insert([{
-        user_id: sellerUserId,
+    if (sellerUserId && typeof window.createPersistentNotification === 'function') {
+      await window.createPersistentNotification({
+        userId: sellerUserId,
         title: `Admin Reviewed AI Inspection (${action.replace(/_/g, ' ')})`,
         message: `Reason: ${reason}`,
-        notification_type: 'admin_ai_review',
-        reference_id: reqId
-      }]).then(() => {}, () => {});
+        type: 'admin_ai_review',
+        referenceId: reqId,
+        dedupeKey: `admin_ai_review_${verifId}_${action}`
+      });
     }
 
     if (typeof showToast === 'function') showToast(`Admin decision (${action}) recorded and audited.`, 'success');
